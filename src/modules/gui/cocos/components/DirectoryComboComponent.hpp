@@ -98,7 +98,7 @@ namespace eclipse::gui::cocos {
             }
 
             auto value = m_component->getValue();
-            m_index = std::ranges::find(items, value) - items.begin();
+            m_index = std::find(items.begin(), items.end(), value) - items.begin();
 
             updateLabel();
 

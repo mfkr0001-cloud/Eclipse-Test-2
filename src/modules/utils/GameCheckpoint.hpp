@@ -21,13 +21,15 @@ namespace eclipse::utils {
             m_unk3380 = playLayer->m_unk3380;
 
             #ifndef GEODE_IS_ANDROID
-            m_gameObjectPhysics = playLayer->m_gameState.m_gameObjectPhysics;
+            for (auto const& [id, physics] : playLayer->m_gameState.m_gameObjectPhysics) {
+                m_gameObjectPhysics[id] = { physics.m_gameObject, physics.m_unkInt1 };
+            }
             #endif
         }
 
         void apply(PlayLayer* playLayer) {
             //GJBaseGameLayer
-         
+
             playLayer->m_player1CollisionBlock = m_player1CollisionBlock;
             playLayer->m_player2CollisionBlock = m_player2CollisionBlock;
             playLayer->m_extraDelta = m_extraDelta;
@@ -38,7 +40,12 @@ namespace eclipse::utils {
             playLayer->m_unk3380 = m_unk3380;
 
             #ifndef GEODE_IS_ANDROID
-            playLayer->m_gameState.m_gameObjectPhysics = m_gameObjectPhysics;
+            playLayer->m_gameState.m_gameObjectPhysics.clear();
+            for (auto const& [id, snapshot] : m_gameObjectPhysics) {
+                auto& physics = playLayer->m_gameState.getGameObjectPhysics(snapshot.first);
+                physics.m_gameObject = snapshot.first;
+                physics.m_unkInt1 = snapshot.second;
+            }
             #endif
         }
 
@@ -55,7 +62,7 @@ namespace eclipse::utils {
 
         #ifndef GEODE_IS_ANDROID
         //GameState
-        std::unordered_map<int, GameObjectPhysics> m_gameObjectPhysics;
+        std::unordered_map<int, std::pair<GameObject*, int>> m_gameObjectPhysics;
         #endif
     };
 
@@ -319,10 +326,10 @@ namespace eclipse::utils {
 
             m_rotateObjectsRelated = player->m_rotateObjectsRelated; // unordered_map<int, GJPointDouble>
             m_potentialSlopeMap = player->m_potentialSlopeMap;       // unordered_map<int, GameObject*>
-            m_ringRelatedSet = player->m_ringRelatedSet;             // unordered_set<int>
+            m_ringRelatedSet = player->m_usedRings;                  // unordered_set<int>
             m_touchedRings = player->m_touchedRings;                 // unordered_set<int>
 
-            m_jumpPadRelated = player->m_jumpPadRelated;             // map<int, bool>
+            m_jumpPadRelated = player->m_touchedForceIds;            // map<int, bool>
             m_playerFollowFloats = player->m_playerFollowFloats;     // vector<float>
 
             m_currentRobotAnimation = player->m_currentRobotAnimation;
@@ -590,10 +597,10 @@ namespace eclipse::utils {
 
             player->m_rotateObjectsRelated = m_rotateObjectsRelated;
             player->m_potentialSlopeMap = m_potentialSlopeMap;
-            player->m_ringRelatedSet = m_ringRelatedSet;
+            player->m_usedRingThisStep = m_ringJumpRelated;
             player->m_touchedRings = m_touchedRings;
 
-            player->m_jumpPadRelated = m_jumpPadRelated;
+            player->m_touchedForceIds = m_jumpPadRelated;
             player->m_playerFollowFloats = m_playerFollowFloats;
 
             player->m_currentRobotAnimation = m_currentRobotAnimation;
