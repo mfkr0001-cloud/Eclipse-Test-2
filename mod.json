@@ -14,9 +14,26 @@
 		"source": "https://github.com/EclipseMenu/EclipseMenu",
 		"community": "https://discord.gg/NnpwFRDMND"
 	},
-	"api": { "include": [ "include/*.hpp" ] },
-	"tags": ["cheat", "gameplay", "utility", "customization", "interface"],
-	"developers": ["Eclipse Team", "ninXout", "prevter", "maxnu", "Firee", "SpaghettDev"],
+	"api": {
+		"include": [
+			"include/*.hpp"
+		]
+	},
+	"tags": [
+		"cheat",
+		"gameplay",
+		"utility",
+		"customization",
+		"interface"
+	],
+	"developers": [
+		"Eclipse Team",
+		"ninXout",
+		"prevter",
+		"maxnu",
+		"Firee",
+		"SpaghettDev"
+	],
 	"description": "A next-generation mod menu for Geometry Dash.",
 	"early-load": true,
 	"resources": {
@@ -32,8 +49,12 @@
 			"resources/ECLIPSE-android.png"
 		],
 		"spritesheets": {
-			"emojis": [ "resources/Emojis/*.png" ],
-			"UISheet": [ "resources/UISheet/*.png" ]
+			"emojis": [
+				"resources/Emojis/*.png"
+			],
+			"UISheet": [
+				"resources/UISheet/*.png"
+			]
 		}
 	},
 	"dependencies": {
@@ -63,19 +84,43 @@
 			"type": "custom:keybind",
 			"name": "Menu Keybind",
 			"description": "The keybind to open the Eclipse menu.",
-			"platforms": ["win", "mac"]
+			"platforms": [
+				"win",
+				"mac"
+			]
 		},
 		"menu-style": {
 			"name": "Menu Style",
 			"description": "Choose the style of the Eclipse menu.",
 			"type": "string",
-			"one-of": ["ImGui", "Cocos"],
+			"one-of": [
+				"ImGui",
+				"Cocos"
+			],
 			"default": {
 				"win": "ImGui",
 				"mac": "ImGui",
 				"android": "Cocos",
 				"ios": "Cocos"
-			}
+			},
+			"platforms": [
+				"win",
+				"mac",
+				"ios"
+			]
+		},
+		"interface-mode": {
+			"name": "Interface Mode",
+			"description": "Switch between the desktop-style PC interface and the touch-friendly Mobile interface.",
+			"type": "string",
+			"one-of": [
+				"PC View",
+				"Mobile View"
+			],
+			"default": "Mobile View",
+			"platforms": [
+				"android"
+			]
 		}
 	}
 }
