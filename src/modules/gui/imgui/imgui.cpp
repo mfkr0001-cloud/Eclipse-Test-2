@@ -293,10 +293,6 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
-                // Keep the normal ImGui input path on Android. Blocking mode is
-                // intended for modal key-capture flows and can swallow touch input
-                // before widgets receive it on some Android builds.
-                ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Default);
                 draw();
                 drawFinished();
             });
@@ -560,6 +556,16 @@ namespace eclipse::gui::imgui {
         wantVisible |= isTracingPopupOpen;
         #endif
 
+#ifdef GEODE_IS_ANDROID
+        // When PC View is visible, keep touch input inside ImGui. Default mode
+        // forwards taps to Geometry Dash as well, which can consume a tap before
+        // an ImGui control activates. Restore normal game input when the menu is
+        // hidden. refreshDisplayState() is called immediately on toggle and after
+        // popup changes, so this does not wait for another frame.
+        ImGuiCocos::get().setInputMode(
+            wantVisible ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
+        );
+#endif
         ImGuiCocos::get().setVisible(wantVisible);
     }
 }
