@@ -142,6 +142,18 @@ namespace eclipse::gui::imgui {
         }
         if (m_font) return;
 
+        // On Android, avoid the custom TTF file-stream path. Switching to PC View
+        // initializes ImGui at runtime, and this path crashes in libc++ stream
+        // destruction on 32-bit devices. Use the atlas default font instead.
+#ifdef GEODE_IS_ANDROID
+        if (io.Fonts->Fonts.Size > 0) {
+            m_font = io.Fonts->Fonts[0];
+        } else {
+            m_font = io.Fonts->AddFontDefault();
+        }
+        return;
+#endif
+
         auto fontSize = ThemeManager::get()->getFontSize() * DEFAULT_SCALE;
         if (!std::isfinite(fontSize) || fontSize <= 0.f) {
             geode::log::error("Invalid font size while loading {}", m_path);
