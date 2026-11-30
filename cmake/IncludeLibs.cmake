@@ -19,6 +19,9 @@ target_sources(imgui INTERFACE
 )
 set(HAS_IMGUI ON)
 set(IMGUI_HOOK_EARLY OFF)
+# Eclipse supplies its own Android touch bridge so touch coordinates are
+# always forwarded to ImGui, rather than relying on the upstream mouse cache.
+set(IMGUI_ILL_HANDLE_TOUCHES ON CACHE BOOL "Eclipse handles Android ImGui touches" FORCE)
 
 if (NOT ANDROID AND NOT IOS)
     CPMAddPackage(
