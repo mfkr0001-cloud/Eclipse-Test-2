@@ -293,12 +293,10 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
-#ifdef GEODE_IS_ANDROID
-                // Keep taps inside PC View instead of passing them through to gameplay.
-                ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Blocking);
-#else
+                // Keep the normal ImGui input path on Android. Blocking mode is
+                // intended for modal key-capture flows and can swallow touch input
+                // before widgets receive it on some Android builds.
                 ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Default);
-#endif
                 draw();
                 drawFinished();
             });
