@@ -131,8 +131,12 @@ namespace eclipse::gui::imgui {
     void FontManager::FontMetadata::load() {
         // PC View can be enabled at runtime on Android. Do not touch the font
         // atlas until ImGui has created a valid context and atlas.
-        auto* context = ImGui::GetCurrentContext();
-        if (!context || !context->IO.Fonts) {
+        if (!ImGui::GetCurrentContext()) {
+            geode::log::error("Cannot load Eclipse font: ImGui context is not initialized");
+            return;
+        }
+        auto& io = ImGui::GetIO();
+        if (!io.Fonts) {
             geode::log::error("Cannot load Eclipse font: ImGui font atlas is not initialized");
             return;
         }
@@ -153,7 +157,7 @@ namespace eclipse::gui::imgui {
         file.seekg(0, std::ios::end);
         auto end = file.tellg();
         if (end <= 0 || end > static_cast<std::streamoff>(std::numeric_limits<int>::max())) {
-            geode::log::error("Invalid font file size: {} ({})", m_path, end);
+            geode::log::error("Invalid font file size: {} ({})", m_path, static_cast<long long>(static_cast<std::streamoff>(end)));
             return;
         }
         auto const size = static_cast<int>(end);
@@ -173,7 +177,7 @@ namespace eclipse::gui::imgui {
             return;
         }
 
-        m_font = context->IO.Fonts->AddFontFromMemoryTTF(
+        m_font = io.Fonts->AddFontFromMemoryTTF(
             data, size, fontSize,
             nullptr, getGlyphRange(i18n::getRequiredGlyphRanges())
         );
