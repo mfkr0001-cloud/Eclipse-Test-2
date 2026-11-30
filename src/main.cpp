@@ -351,9 +351,32 @@ $on_mod(Loaded) {
         HackUpdater::create(), 0.f, false
     );
 
+#ifdef GEODE_IS_ANDROID
+    // PC View uses the desktop ImGui renderer with touch input. Mobile View
+    // preserves the original Cocos interface and remains the default.
+    auto applyInterfaceMode = [](std::string const& mode) {
+        auto* theme = gui::ThemeManager::get();
+        const bool pcView = mode == "PC View";
+
+        // Use the desktop's draggable-window layout the first time PC View is
+        // enabled. Keep later user layout customizations.
+        if (pcView && !config::get<bool>("interface.pc-view-layout-initialized", false)) {
+            theme->setLayoutMode(gui::imgui::LayoutMode::Tabbed);
+            config::set<bool>("interface.pc-view-layout-initialized", true);
+            config::save();
+        }
+
+        theme->setRenderer(pcView ? gui::RendererType::ImGui : gui::RendererType::Cocos2d);
+        theme->saveTheme();
+    };
+
+    applyInterfaceMode(mod->getSettingValue<std::string>("interface-mode"));
+    geode::listenForSettingChanges<std::string>("interface-mode", applyInterfaceMode);
+#else
     geode::listenForSettingChanges<std::string>("menu-style", [](std::string const& style) {
-        gui::Engine::get().setRenderer(
+        gui::ThemeManager::get()->setRenderer(
             style == "ImGui" ? gui::RendererType::ImGui : gui::RendererType::Cocos2d
         );
     });
+#endif
 }
