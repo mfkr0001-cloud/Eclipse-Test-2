@@ -1,3 +1,4 @@
+
 name: Build Eclipse
 
 on:
@@ -15,26 +16,25 @@ jobs:
       fail-fast: false
       matrix:
         config:
-        - name: Windows
-          os: geode-windows
-          build-type: RelWithDebInfo
-          target: Win64
+          - name: Windows
+            os: windows-latest
+            target: Win64
 
-        - name: macOS
-          os: geode-macos
-          target: MacOS
+          - name: macOS
+            os: macos-latest
+            target: MacOS
 
-        - name: Android32
-          os: geode-android
-          target: Android32
+          - name: iOS
+            os: macos-latest
+            target: iOS
 
-        - name: Android64
-          os: geode-android
-          target: Android64
+          - name: Android32
+            os: ubuntu-latest
+            target: Android32
 
-        - name: iOS
-          os: geode-ios
-          target: iOS
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
 
     name: ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
@@ -43,87 +43,27 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Build the mod
-        uses: https://codeberg.org/geode-sdk/build-geode-mod@main
+      - name: Build Eclipse
+        uses: geode-sdk/build-geode-mod@main
         with:
-          # bindings: EclipseMenu/bindings
-          # bindings-ref: main
-          # sdk: nightly
           combine: true
-          export-pdb: true
-          export-symbols: true
           target: ${{ matrix.config.target }}
-          build-config: ${{ matrix.config.build-type || 'Release' }}
+          build-config: RelWithDebInfo
+          export-symbols: true
+          export-pdb: true
 
   package:
     name: Package builds
-    runs-on: geode-windows
-    needs: ['build']
+    runs-on: ubuntu-latest
+    needs: [build]
 
     steps:
       - name: Combine builds
-        uses: https://codeberg.org/geode-sdk/build-geode-mod/combine@fix-combine
+        uses: geode-sdk/build-geode-mod/combine@main
         id: build
 
       - name: Upload build artifacts
-        uses: https://code.forgejo.org/forgejo/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: Build Output
           path: ${{ steps.build.outputs.build-output }}
-
-      # - name: Checkout code
-      #   uses: actions/checkout@v7
-      #   if: ${{ steps.check.outputs.has-nightly-webhook == 'true' }}
-
-      # - name: Get latest release tag
-      #   id: get_latest_release
-      #   if: github.ref == 'refs/heads/main'
-      #   run: echo "tag=$(curl -s https://api.github.com/repos/${{ github.event.repository.full_name }}/releases/latest | jq -r .tag_name)" >> $GITHUB_OUTPUT
-
-      # - name: Create nightly release
-      #   uses: andelf/nightly-release@main
-      #   if: github.ref == 'refs/heads/main'
-      #   env:
-      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      #   with:
-      #     tag_name: nightly
-      #     name: 'Development Release'
-      #     body: |
-      #       This is a nightly build of Eclipse Menu for commit ${{ github.sha }} (${{ github.event.head_commit.message }}).
-      #       You can use this build to test the latest features and changes.
-            
-      #       > **Note:** This build is not stable and may contain bugs.
-            
-      #       Changes since the last release: ${{ github.event.repository.html_url }}/compare/${{ steps.get_latest_release.outputs.tag }}...nightly
-      #     files: |
-      #       ${{ steps.build.outputs.build-output }}/*.geode
-      #       ${{ steps.build.outputs.build-output }}/*.pdb
-      #       ${{ steps.build.outputs.build-output }}/*.sym
-      #       ${{ steps.build.outputs.build-output }}/*.dSym
-
-      # - name: Get commit messages
-      #   id: commit
-      #   if: ${{ steps.check.outputs.has-nightly-webhook == 'true' }}
-      #   run: |
-      #     echo "commit-message=$(git log -1 --pretty=format:"%s" | head -n 1)" >> $GITHUB_OUTPUT
-      #     # echo "commit-message-full=$(echo $COMMIT_MESSAGE | tail -n +2)" >> $GITHUB_OUTPUT # Bash is weird, this doesn't work
-      #     echo "build-color=#$(git log -1 --pretty=format:"%h" | cut -c 1-6)" >> $GITHUB_OUTPUT
-      #   #env:
-      #   #  COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-
-      # - name: Upload release to Discord
-      #   uses: prevter/discord-webhook@main
-      #   if: ${{ steps.check.outputs.has-nightly-webhook == 'true' }}
-      #   with:
-      #     webhook-url: ${{ secrets.NIGHTLY_WEBHOOK }}
-      #     content: 'New nightly build available!'
-      #     # files: ${{ steps.build.outputs.build-output }}/*.geode # discord limits file sizes to 10mb, and we're past that already 
-      #     embed-title: ${{ steps.commit.outputs.commit-message }}
-      #     # embed-description: ${{ steps.commit.outputs.commit-message-full }}
-      #     embed-description: '[Download](https://nightly.link/${{ github.event.repository.full_name }}/actions/runs/${{ github.run_id }})'
-      #     embed-color: ${{ steps.commit.outputs.build-color }}
-      #     embed-url: ${{ github.event.repository.html_url }}/actions/runs/${{ github.run_id }}
-      #     embed-author: ${{ github.actor }}
-      #     embed-author-icon: 'https://avatars.githubusercontent.com/u/${{ github.actor_id }}?v=4'
-      #     embed-timestamp: 'now'
-      #     debug-print: true
