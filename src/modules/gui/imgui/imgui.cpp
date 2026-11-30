@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <cmath>
+#include <limits>
 #include <imgui-cocos.hpp>
 #include <utils.hpp>
 #include <asp/fs/fs.hpp>
@@ -127,7 +129,21 @@ namespace eclipse::gui::imgui {
     }
 
     void FontManager::FontMetadata::load() {
+        // PC View can be enabled at runtime on Android. Do not touch the font
+        // atlas until ImGui has created a valid context and atlas.
+        auto* context = ImGui::GetCurrentContext();
+        if (!context || !context->IO.Fonts) {
+            geode::log::error("Cannot load Eclipse font: ImGui font atlas is not initialized");
+            return;
+        }
+        if (m_font) return;
+
         auto fontSize = ThemeManager::get()->getFontSize() * DEFAULT_SCALE;
+        if (!std::isfinite(fontSize) || fontSize <= 0.f) {
+            geode::log::error("Invalid font size while loading {}", m_path);
+            return;
+        }
+
         std::ifstream file(m_path.c_str(), std::ios::binary);
         if (!file.is_open()) {
             geode::log::error("Failed to open font file: {}", m_path);
@@ -135,26 +151,37 @@ namespace eclipse::gui::imgui {
         }
 
         file.seekg(0, std::ios::end);
-        auto size = file.tellg();
+        auto end = file.tellg();
+        if (end <= 0 || end > static_cast<std::streamoff>(std::numeric_limits<int>::max())) {
+            geode::log::error("Invalid font file size: {} ({})", m_path, end);
+            return;
+        }
+        auto const size = static_cast<int>(end);
         file.seekg(0, std::ios::beg);
-        if (size <= 0) {
-            geode::log::error("Font file is empty: {}", m_path);
+
+        // AddFontFromMemoryTTF frees owned data with ImGui's allocator. Using
+        // new[] here mismatches that allocator and can crash on Android builds.
+        auto* data = static_cast<unsigned char*>(IM_ALLOC(static_cast<size_t>(size)));
+        if (!data) {
+            geode::log::error("Not enough memory to load font: {}", m_path);
             return;
         }
-
-        auto data = new uint8_t[size]; // ImGui takes ownership
-        file.read(reinterpret_cast<char*>(data), size);
-        if (!file) {
+        file.read(reinterpret_cast<char*>(data), static_cast<std::streamsize>(size));
+        if (!file || file.gcount() != static_cast<std::streamsize>(size)) {
             geode::log::error("Failed to read font file: {}", m_path);
-            delete[] data;
+            IM_FREE(data);
             return;
         }
-        file.close();
 
-        m_font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(
+        m_font = context->IO.Fonts->AddFontFromMemoryTTF(
             data, size, fontSize,
             nullptr, getGlyphRange(i18n::getRequiredGlyphRanges())
         );
+        if (!m_font) {
+            // AddFontFromMemoryTTF normally takes ownership on success only.
+            IM_FREE(data);
+            geode::log::error("ImGui rejected font file: {}", m_path);
+        }
     }
 
     FontManager* FontManager::get() {
