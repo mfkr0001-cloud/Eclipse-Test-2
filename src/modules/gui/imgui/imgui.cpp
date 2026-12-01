@@ -293,7 +293,11 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
-                ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Default);
+                // When the menu is open, consume touch input so the game
+                // underneath cannot receive taps intended for ImGui.
+                ImGuiCocos::get().setInputMode(
+                    m_isOpened ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
+                );
                 draw();
                 drawFinished();
             });
