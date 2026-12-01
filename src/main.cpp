@@ -159,8 +159,14 @@ $on_mod(Loaded) {
         if (!themeNames.empty()) {
             auto themeCombo = tab->addCombo("interface.theme", "themeIndex", themeNames, 0);
             themeCombo->callback([](int value) {
-                ThemeManager::get()->loadTheme(ThemeManager::listAvailableThemes()[value].path);
-                ThemeManager::get()->setUIScale(config::getTemp<float>("uiScale", 1.f));
+                auto themes = ThemeManager::listAvailableThemes();
+                if (value < 0 || static_cast<size_t>(value) >= themes.size()) {
+                    geode::log::warn("Ignoring invalid theme selection index: {}", value);
+                    return;
+                }
+                if (ThemeManager::get()->loadTheme(themes[static_cast<size_t>(value)].path)) {
+                    ThemeManager::get()->setUIScale(config::getTemp<float>("uiScale", 1.f));
+                }
             });
         }
         tab->addInputFloat("interface.ui-scale", "uiScale", 0.75f, 2.f, "x%.3f")
