@@ -1,4 +1,5 @@
 #include "imgui.hpp"
+#include <modules/gui/imgui/touch-input.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -364,6 +365,7 @@ namespace eclipse::gui::imgui {
                 ImGuiWindowFlags_NoNav;
             if (ImGui::Begin("##eclipse-pc-view-close", nullptr, closeFlags)) {
                 closeMenu = ImGui::Button("X", ImVec2(-1.f, -1.f));
+                closeMenu = touchPressed(closeMenu);
             }
             ImGui::End();
             ImGui::PopStyleVar(3);
