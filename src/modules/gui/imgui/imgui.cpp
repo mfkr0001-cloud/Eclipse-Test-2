@@ -293,14 +293,12 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
-                // When the menu is open, consume touch input so the game
-                // underneath cannot receive taps intended for ImGui.
+                // Default explicitly lets touches pass through to GD. While the
+                // Eclipse window is open, consume touches so ImGui controls receive
+                // them without also triggering the game underneath.
                 ImGuiCocos::get().setInputMode(
                     m_isOpened ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
                 );
-#ifdef GEODE_IS_ANDROID
-                applyTouchPosition();
-#endif
                 draw();
                 drawFinished();
             });
