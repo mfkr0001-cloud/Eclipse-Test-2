@@ -6,6 +6,10 @@
 class ImFont;
 
 namespace eclipse::gui::imgui {
+#ifdef GEODE_IS_ANDROID
+    // Applies the latest Android finger position after ImGui starts a frame.
+    void applyTouchPosition();
+#endif
     class FontManager {
     public:
         class FontMetadata {
