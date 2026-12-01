@@ -17,6 +17,33 @@ target_sources(imgui INTERFACE
     ${imgui_SOURCE_DIR}/imgui_demo.cpp
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
 )
+
+# Android touch screens can deliver the press event without a reliable release
+# event to Dear ImGui. Make clickable controls activate on touch-down so a tap
+# does not depend on the release event. Keep desktop behavior unchanged.
+if (ANDROID)
+    set(_eclipse_imgui_widgets "${imgui_SOURCE_DIR}/imgui_widgets.cpp")
+    if (NOT EXISTS "${_eclipse_imgui_widgets}")
+        message(FATAL_ERROR "Dear ImGui imgui_widgets.cpp was not found: ${_eclipse_imgui_widgets}")
+    endif()
+    file(READ "${_eclipse_imgui_widgets}" _eclipse_imgui_widgets_text)
+    if (NOT _eclipse_imgui_widgets_text MATCHES "ECLIPSE_ANDROID_PRESS_ON_TOUCH")
+        string(FIND "${_eclipse_imgui_widgets_text}" "ButtonBehavior(bb, id, &hovered, &held, flags);" _eclipse_button_call_pos)
+        string(FIND "${_eclipse_imgui_widgets_text}" "ButtonBehavior(total_bb, id, &hovered, &held);" _eclipse_checkbox_call_pos)
+        if (_eclipse_button_call_pos EQUAL -1 OR _eclipse_checkbox_call_pos EQUAL -1)
+            message(FATAL_ERROR "Dear ImGui widget source changed; Android touch activation patch could not be applied safely")
+        endif()
+        string(REPLACE
+            "ButtonBehavior(bb, id, &hovered, &held, flags);"
+            "ButtonBehavior(bb, id, &hovered, &held, flags | ImGuiButtonFlags_PressedOnClick); // ECLIPSE_ANDROID_PRESS_ON_TOUCH"
+            _eclipse_imgui_widgets_text "${_eclipse_imgui_widgets_text}")
+        string(REPLACE
+            "ButtonBehavior(total_bb, id, &hovered, &held);"
+            "ButtonBehavior(total_bb, id, &hovered, &held, ImGuiButtonFlags_PressedOnClick); // ECLIPSE_ANDROID_PRESS_ON_TOUCH"
+            _eclipse_imgui_widgets_text "${_eclipse_imgui_widgets_text}")
+        file(WRITE "${_eclipse_imgui_widgets}" "${_eclipse_imgui_widgets_text}")
+    endif()
+endif()
 set(HAS_IMGUI ON)
 set(IMGUI_HOOK_EARLY OFF)
 
