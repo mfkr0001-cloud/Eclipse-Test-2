@@ -284,6 +284,12 @@ namespace eclipse::gui::imgui {
                 auto& io = ImGui::GetIO();
                 auto& style = ImGui::GetStyle();
                 io.IniFilename = nullptr;
+#ifdef GEODE_IS_ANDROID
+                // Android taps can enqueue touch-down and touch-up between two
+                // ImGui frames. Do not trickle these events across frames: the
+                // widgets must receive the complete tap in the same frame.
+                io.ConfigInputTrickleEventQueue = false;
+#endif
                 // disable error recovery tooltip and logs
                 io.ConfigErrorRecoveryEnableTooltip = false;
                 io.ConfigErrorRecoveryEnableDebugLog = false;
