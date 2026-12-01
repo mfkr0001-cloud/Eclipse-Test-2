@@ -37,8 +37,15 @@ namespace eclipse::gui {
         bool m_haveMoved = false; // used to determine whether we should trigger callback after release
         bool m_haveReleased = false;
 
+        static FloatingButton* s_instance;
+
     public:
         static FloatingButton* get();
+        // Returns the existing instance without creating the overlay.
+        static FloatingButton* getIfCreated();
+        // Used by the Android ImGui dispatcher to let the floating toggle
+        // button receive its own touch sequence while PC View is open.
+        bool isTouchInside(cocos2d::CCTouch* touch) const;
         void setCallback(Function<void()>&& callback);
 
         void setScale(float scale) override;
