@@ -7,15 +7,8 @@
 namespace eclipse::gui::imgui {
 
     float Window::getLayoutWindowWidth(float scale) {
-        auto screenSize = ImGui::GetIO().DisplaySize;
-#ifdef GEODE_IS_ANDROID
-        auto margin = ThemeManager::get()->getWindowMargin() * scale;
-        auto baseWidth = MIN_SIZE.x * scale;
-        auto columns = std::max(1, static_cast<int>((screenSize.x - margin) / (baseWidth + margin)));
-        return std::max(baseWidth, (screenSize.x - margin * (columns + 1)) / columns);
-#else
+        // Keep the same fixed column width as desktop PC View.
         return MIN_SIZE.x * scale;
-#endif
     }
 
     Window::Window(std::string title, Function<void()>&& onDraw) {
