@@ -108,6 +108,21 @@
 				"mac",
 				"ios"
 			]
+		},
+		"android-menu-style": {
+			"name": "Menu View",
+			"description": "Choose between the PC-style and Mobile-style Eclipse menu.",
+			"type": "string",
+			"one-of": [
+				"PC View",
+				"Mobile View"
+			],
+			"default": {
+				"android": "PC View"
+			},
+			"platforms": [
+				"android"
+			]
 		}
 	}
 }
