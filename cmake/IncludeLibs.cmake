@@ -56,10 +56,19 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {]=])
         set(_touch_end [=[
 #endif]=])
         string(FIND "${_imgui_hooks_src}" "${_touch_start}" _touch_start_pos)
-        string(FIND "${_imgui_hooks_src}" "${_touch_end}" _touch_end_pos)
-        if (_touch_start_pos LESS 0 OR _touch_end_pos LESS 0 OR _touch_end_pos LESS _touch_start_pos)
-            message(FATAL_ERROR "Unexpected gd-imgui-cocos touch dispatcher; refusing an unsafe patch")
+        if (_touch_start_pos LESS 0)
+            message(FATAL_ERROR "gd-imgui-cocos touch dispatcher start marker not found")
         endif()
+
+        # Search for the closing #endif only AFTER the dispatcher start.
+        # This avoids matching an earlier #endif elsewhere in hooks.cpp and
+        # tolerates comments/blank lines after the dispatcher.
+        string(SUBSTRING "${_imgui_hooks_src}" ${_touch_start_pos} -1 _touch_tail)
+        string(FIND "${_touch_tail}" "\\n#endif" _touch_end_rel)
+        if (_touch_end_rel LESS 0)
+            message(FATAL_ERROR "gd-imgui-cocos touch dispatcher end marker not found")
+        endif()
+        math(EXPR _touch_end_pos "${_touch_start_pos} + ${_touch_end_rel} + 1")
 
         set(_touch_replacement [=[#ifndef IMGUI_ILL_HANDLE_TOUCHES
 static bool s_imguiTouchOwnsGesture = false;
