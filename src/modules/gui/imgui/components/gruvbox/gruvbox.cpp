@@ -1,4 +1,5 @@
 #include "gruvbox.hpp"
+#include <modules/gui/imgui/touch-input.hpp>
 
 #include <imgui.h>
 #include <modules/gui/color.hpp>
@@ -34,7 +35,7 @@ namespace eclipse::gui::imgui::themes {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.07f, 0.07f, 0.07f, 0.5f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.04f, 0.04f, 0.04f, 0.5f));
-        bool clicked = ImGui::Button("", ImVec2(width - leftMargin, 0));
+        bool clicked = touchPressed(ImGui::Button("", ImVec2(width - leftMargin, 0)));
         postDraw();
 
         auto buttonPos = ImGui::GetItemRectMin();
