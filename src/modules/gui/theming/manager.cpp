@@ -1,6 +1,5 @@
 #include "manager.hpp"
 #include <filesystem>
-#include <array>
 #include <asp/fs/fs.hpp>
 #include <modules/config/config.hpp>
 #include <modules/gui/imgui/imgui.hpp>
@@ -41,7 +40,12 @@ namespace eclipse::gui {
 
             // TODO: add a priority for default theme
             config::setIfEmpty("themeIndex", getDefaultThemeIndex(themes));
-            loadTheme(themes[config::get<int>("themeIndex", 0)].path);
+            auto index = config::get<int>("themeIndex", getDefaultThemeIndex(themes));
+            if (index < 0 || static_cast<size_t>(index) >= themes.size()) {
+                index = getDefaultThemeIndex(themes);
+                config::set("themeIndex", index);
+            }
+            loadTheme(themes[static_cast<size_t>(index)].path);
         }
     }
 
@@ -83,7 +87,16 @@ namespace eclipse::gui {
             applyValues(config::getTempStorage(), true);
             return setDefaults();
         }
-        loadTheme(themes[config::get<int>("themeIndex", 0)].path);
+        auto index = config::get<int>("themeIndex", getDefaultThemeIndex(themes));
+        if (index < 0 || static_cast<size_t>(index) >= themes.size()) {
+            index = getDefaultThemeIndex(themes);
+            config::set("themeIndex", index);
+        }
+        if (!loadTheme(themes[static_cast<size_t>(index)].path)) {
+            geode::log::warn("Failed to reload selected theme; using defaults");
+            setDefaults();
+            applyValues(config::getTempStorage(), true);
+        }
     }
 
     template <typename T>
@@ -309,49 +322,31 @@ namespace eclipse::gui {
 
     std::vector<ThemeMeta> ThemeManager::listAvailableThemes() {
         std::vector<ThemeMeta> themes;
-        auto resources = geode::Mod::get()->getResourcesDir() / "Themes";
+        auto globThemes = [&](asp::fs::PathView path) {
+            auto res = asp::fs::createDirAll(path);
+            if (res.isErr()) {
+                geode::log::warn("Failed to create themes directory {}: {}", path, res.unwrapErr());
+                return;
+            }
 
-        // Register built-in themes by their exact resource paths. On Android,
-        // enumerating packaged resources can fail even though readJson works.
-        static constexpr std::array<char const*, 5> builtInThemes = {
-            "catppuccinmacchiato.json",
-            "gruvbox.json",
-            "megahack.json",
-            "megaoverlay.json",
-            "openhack.json"
+            auto iterRes = asp::fs::iterDir(path);
+            if (!iterRes) {
+                geode::log::error("Failed to list themes in {}: {}", path, iterRes.unwrapErr());
+                return;
+            }
+
+            for (auto entry : iterRes.unwrap()) {
+                if (entry.isErr()) continue;
+                if (entry.unwrap().path.extension() != "json") continue;
+                if (auto theme = checkTheme(entry.unwrap().path))
+                    themes.push_back(*theme);
+            }
         };
 
-        for (auto name : builtInThemes) {
-            auto path = resources / name;
-            if (auto theme = checkTheme(path)) {
-                themes.push_back(*theme);
-            } else {
-                geode::log::warn("Built-in theme could not be loaded: {}", path);
-            }
-        }
-
-        // Custom themes are stored in the writable config directory.
-        auto customPath = geode::Mod::get()->getConfigDir() / "themes";
-        auto createRes = asp::fs::createDirAll(customPath);
-        if (createRes.isErr()) {
-            geode::log::warn("Failed to create themes directory {}: {}", customPath, createRes.unwrapErr());
-            return themes;
-        }
-
-        auto iterRes = asp::fs::iterDir(customPath);
-        if (!iterRes) {
-            geode::log::warn("Failed to list themes in {}: {}", customPath, iterRes.unwrapErr());
-            return themes;
-        }
-
-        for (auto entry : iterRes.unwrap()) {
-            if (entry.isErr()) continue;
-            auto path = entry.unwrap().path;
-            if (path.extension() != "json") continue;
-            if (auto theme = checkTheme(path)) {
-                themes.push_back(*theme);
-            }
-        }
+        // Built-in theme JSON files are packaged in resources/Themes/ (capital T).
+        // User-imported themes are stored separately in the config directory.
+        globThemes(geode::Mod::get()->getResourcesDir() / "Themes");
+        globThemes(geode::Mod::get()->getConfigDir() / "themes");
 
         return themes;
     }
