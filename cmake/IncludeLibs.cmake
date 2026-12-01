@@ -88,6 +88,8 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
         io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
         io.AddMousePosEvent(pos.x, pos.y);
 
+        // WantCaptureMouse may not be updated yet when Android sends touch-began.
+        // If the overlay is visible, capture the whole gesture from its first event.
         const bool capture = ImGuiCocos::get().isVisible() || io.WantCaptureMouse || shouldBlockInput();
 
         if (type == CCTOUCHBEGAN) {
@@ -150,6 +152,23 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
         string(SUBSTRING "${_imgui_hooks_src}" ${_touch_end_pos} -1 _hooks_after)
         set(_imgui_hooks_src "${_hooks_before}${_touch_replacement}${_hooks_after}")
         file(WRITE "${_imgui_cocos_hooks}" "${_imgui_hooks_src}")
+    endif()
+
+    # CPM may reuse a dependency source tree that was patched by an earlier
+    # configure. Re-apply the capture condition even when the gesture-owner
+    # dispatcher already exists in that cached source tree.
+    file(READ "${_imgui_cocos_hooks}" _imgui_hooks_src)
+    set(_touch_capture_old [=[const bool capture = io.WantCaptureMouse || shouldBlockInput();]=])
+    set(_touch_capture_new [=[const bool capture = ImGuiCocos::get().isVisible() || io.WantCaptureMouse || shouldBlockInput();]=])
+    string(FIND "${_imgui_hooks_src}" "${_touch_capture_old}" _touch_capture_old_pos)
+    if (_touch_capture_old_pos GREATER_EQUAL 0)
+        string(REPLACE "${_touch_capture_old}" "${_touch_capture_new}" _imgui_hooks_src "${_imgui_hooks_src}")
+        file(WRITE "${_imgui_cocos_hooks}" "${_imgui_hooks_src}")
+    else()
+        string(FIND "${_imgui_hooks_src}" "${_touch_capture_new}" _touch_capture_new_pos)
+        if (_touch_capture_new_pos LESS 0)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos touch capture code; refusing an unsafe patch")
+        endif()
     endif()
 
     # Android receives CCTouch coordinates through the hook above. The
