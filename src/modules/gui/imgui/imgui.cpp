@@ -327,6 +327,41 @@ namespace eclipse::gui::imgui {
         #ifdef ECLIPSE_DEBUG_BUILD
         showTracingPopup();
         #endif
+
+#ifdef GEODE_IS_ANDROID
+        // Keep a dedicated close control above the PC View windows. This is
+        // drawn last so the menu cannot cover it on small phone screens.
+        bool closeMenu = false;
+        if (m_isOpened) {
+            auto const displaySize = ImGui::GetIO().DisplaySize;
+            auto const buttonSize = 44.f * scale;
+            auto const margin = 8.f * scale;
+            ImGui::SetNextWindowPos(
+                ImVec2(displaySize.x - buttonSize - margin, margin),
+                ImGuiCond_Always
+            );
+            ImGui::SetNextWindowSize(ImVec2(buttonSize, buttonSize), ImGuiCond_Always);
+            ImGui::SetNextWindowBgAlpha(0.92f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * scale, 2.f * scale));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.f * scale);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f * scale);
+            constexpr ImGuiWindowFlags closeFlags =
+                ImGuiWindowFlags_NoDecoration |
+                ImGuiWindowFlags_NoMove |
+                ImGuiWindowFlags_NoSavedSettings |
+                ImGuiWindowFlags_NoFocusOnAppearing |
+                ImGuiWindowFlags_NoNav;
+            if (ImGui::Begin("##eclipse-pc-view-close", nullptr, closeFlags)) {
+                closeMenu = ImGui::Button("X", ImVec2(-1.f, -1.f));
+            }
+            ImGui::End();
+            ImGui::PopStyleVar(3);
+        }
+        if (closeMenu) {
+            toggle();
+        }
+#endif
+
         m_insideDraw = false;
         setLayoutMode(m_queuedMode);
     }
