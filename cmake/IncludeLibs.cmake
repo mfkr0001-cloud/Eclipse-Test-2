@@ -20,6 +20,12 @@ target_sources(imgui INTERFACE
 set(HAS_IMGUI ON)
 set(IMGUI_HOOK_EARLY OFF)
 
+# Android uses Eclipse's touch bridge below. Disable gd-imgui-cocos' built-in
+# touch hook there so two CCTouchDispatcher hooks do not compete.
+if (ANDROID)
+    set(IMGUI_ILL_HANDLE_TOUCHES ON CACHE BOOL "Eclipse handles Android ImGui touches" FORCE)
+endif()
+
 if (NOT ANDROID AND NOT IOS)
     CPMAddPackage(
         NAME discord-presence
