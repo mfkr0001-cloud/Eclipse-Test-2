@@ -284,15 +284,6 @@ namespace eclipse::gui::imgui {
                 auto& io = ImGui::GetIO();
                 auto& style = ImGui::GetStyle();
                 io.IniFilename = nullptr;
-#ifdef GEODE_IS_ANDROID
-                // Android taps can enqueue touch-down and touch-up between two
-                // ImGui frames. Trickling MUST stay enabled: ImGui then applies
-                // the press in one frame and the release in the next, so
-                // widgets see a full click. With trickling disabled, a fast tap
-                // collapses to "up" and the click is lost (hover/tooltip still
-                // works, but toggles and the close button do not activate).
-                io.ConfigInputTrickleEventQueue = true;
-#endif
                 // disable error recovery tooltip and logs
                 io.ConfigErrorRecoveryEnableTooltip = false;
                 io.ConfigErrorRecoveryEnableDebugLog = false;
@@ -302,6 +293,7 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
+                ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Default);
                 draw();
                 drawFinished();
             });
@@ -601,16 +593,6 @@ namespace eclipse::gui::imgui {
         wantVisible |= isTracingPopupOpen;
         #endif
 
-#ifdef GEODE_IS_ANDROID
-        // When PC View is visible, keep touch input inside ImGui. Default mode
-        // forwards taps to Geometry Dash as well, which can consume a tap before
-        // an ImGui control activates. Restore normal game input when the menu is
-        // hidden. refreshDisplayState() is called immediately on toggle and after
-        // popup changes, so this does not wait for another frame.
-        ImGuiCocos::get().setInputMode(
-            wantVisible ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
-        );
-#endif
         ImGuiCocos::get().setVisible(wantVisible);
     }
 }
