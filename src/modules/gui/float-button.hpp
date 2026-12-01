@@ -45,7 +45,7 @@ namespace eclipse::gui {
         static FloatingButton* getIfCreated();
         // Used by the Android ImGui dispatcher to let the floating toggle
         // button receive its own touch sequence while PC View is open.
-        bool isTouchInside(cocos2d::CCTouch* touch) const;
+        bool isTouchInside(cocos2d::CCTouch* touch);
         void setCallback(Function<void()>&& callback);
 
         void setScale(float scale) override;
