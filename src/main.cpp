@@ -358,26 +358,30 @@ $on_mod(Loaded) {
     );
 
 #ifdef GEODE_IS_ANDROID
-    // PC View uses the desktop ImGui renderer with touch input. Mobile View
-    // preserves the original Cocos interface and remains the default.
-    auto applyInterfaceMode = [](std::string const& mode) {
-        auto* theme = gui::ThemeManager::get();
-        const bool pcView = mode == "PC View";
-
-        // Use the desktop's draggable-window layout the first time PC View is
-        // enabled. Keep later user layout customizations.
-        if (pcView && !config::get<bool>("interface.pc-view-layout-initialized", false)) {
-            theme->setLayoutMode(gui::imgui::LayoutMode::Tabbed);
-            config::set<bool>("interface.pc-view-layout-initialized", true);
+    // Match the desktop menu: ImGui renderer, tabbed floating windows and the
+    // exact built-in MegaOverlay preset used by the Windows screenshot.
+    auto* theme = gui::ThemeManager::get();
+    const bool firstPcStyleLaunch = !config::get<bool>("interface.pc-style-preset-initialized", false);
+    if (firstPcStyleLaunch) {
+        auto presetPath = mod->getResourcesDir() / "Themes" / "megaoverlay.json";
+        if (theme->loadTheme(presetPath)) {
+            // Remove stale mobile/experimental window coordinates. TabbedLayout
+            // will arrange all windows using the desktop stacking algorithm.
+            config::set("windows", std::vector<matjson::Value>{});
+            config::set<bool>("menu.stackWindows", true);
+            config::set<bool>("menu.horizontallyCenter", true);
+            config::set<bool>("interface.pc-style-preset-initialized", true);
             config::save();
+        } else {
+            geode::log::error("Failed to load the Android PC View MegaOverlay preset");
         }
+    }
 
-        theme->setRenderer(pcView ? gui::RendererType::ImGui : gui::RendererType::Cocos2d);
-        theme->saveTheme();
-    };
-
-    applyInterfaceMode(mod->getSettingValue<std::string>("interface-mode"));
-    geode::listenForSettingChanges<std::string>("interface-mode", applyInterfaceMode);
+    // Keep the desktop window layout on every launch, even if an old Geode
+    // setting still contains the removed "Mobile View" option.
+    theme->setRenderer(gui::RendererType::ImGui);
+    theme->setLayoutMode(gui::imgui::LayoutMode::Tabbed);
+    theme->saveTheme();
 #else
     geode::listenForSettingChanges<std::string>("menu-style", [](std::string const& style) {
         gui::ThemeManager::get()->setRenderer(
