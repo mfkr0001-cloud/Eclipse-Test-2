@@ -329,7 +329,7 @@ namespace eclipse::gui {
             }
         };
 
-        globThemes(geode::Mod::get()->getResourcesDir());
+        globThemes(geode::Mod::get()->getResourcesDir() / "Themes");
         globThemes(geode::Mod::get()->getConfigDir() / "themes");
 
         return themes;
