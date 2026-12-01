@@ -42,36 +42,90 @@ if (NOT EXISTS "${_eclipse_imgui_cocos_hooks}")
     message(FATAL_ERROR "gd-imgui-cocos hooks.cpp was not found: ${_eclipse_imgui_cocos_hooks}")
 endif()
 file(READ "${_eclipse_imgui_cocos_hooks}" _eclipse_imgui_cocos_hooks_text)
-if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "ECLIPSE_ANDROID_TOUCH_FIX")
-    string(FIND "${_eclipse_imgui_cocos_hooks_text}" "#include <imgui.h>" _eclipse_imgui_include_pos)
+if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "ECLIPSE_ANDROID_TOUCH_FIX_V2")
     string(FIND "${_eclipse_imgui_cocos_hooks_text}" "if (!touch) return CCTouchDispatcher::touches(touches, event, type);" _eclipse_imgui_touch_pos)
-    string(FIND "${_eclipse_imgui_cocos_hooks_text}" "if (geode::cocos::getMousePos().isZero()) {" _eclipse_imgui_mouse_guard_pos)
-    if (_eclipse_imgui_include_pos EQUAL -1 OR _eclipse_imgui_touch_pos EQUAL -1 OR _eclipse_imgui_mouse_guard_pos EQUAL -1)
+    if (_eclipse_imgui_touch_pos EQUAL -1)
         message(FATAL_ERROR "gd-imgui-cocos touch hook changed; Eclipse Android touch patch could not be applied safely")
     endif()
 
-    string(REPLACE
-        "#include <imgui.h>"
-        "#include <imgui.h>\n#ifdef GEODE_IS_ANDROID\n#include <modules/gui/float-button.hpp>\n#endif"
+    # Keep the floating-button touch exception, but only inject it once. This
+    # also allows upgrading a dependency source already patched by v1.
+    if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "modules/gui/float-button.hpp")
+        string(REPLACE
+            "#include <imgui.h>"
+            "#include <imgui.h>\n#ifdef GEODE_IS_ANDROID\n#include <modules/gui/float-button.hpp>\n#endif"
+            _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
+    endif()
+    if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "s_eclipseFloatingButtonTouchActive")
+        string(REPLACE
+            "using namespace geode::prelude;"
+            "using namespace geode::prelude;\n#ifdef GEODE_IS_ANDROID\nstatic bool s_eclipseFloatingButtonTouchActive = false;\n#endif"
+            _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
+    endif()
+    if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "floatingButton->isTouchInside\(touch\)")
+        string(REPLACE
+            "if (!touch) return CCTouchDispatcher::touches(touches, event, type);"
+            "if (!touch) return CCTouchDispatcher::touches(touches, event, type);\n#ifdef GEODE_IS_ANDROID\n        if (type == CCTOUCHBEGAN) {\n            auto* floatingButton = eclipse::gui::FloatingButton::getIfCreated();\n            s_eclipseFloatingButtonTouchActive = floatingButton && floatingButton->isTouchInside(touch);\n        }\n        if (s_eclipseFloatingButtonTouchActive) {\n            CCTouchDispatcher::touches(touches, event, type);\n            if (type == CCTOUCHENDED || type == CCTOUCHCANCELLED)\n                s_eclipseFloatingButtonTouchActive = false;\n            return;\n        }\n#endif // ECLIPSE_FLOATING_BUTTON_TOUCH"
+            _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
+    endif()
+
+    # Android touches must refresh ImGui's pointer position every event.
+    if (_eclipse_imgui_cocos_hooks_text MATCHES "if \\(geode::cocos::getMousePos\\(\\)\\.isZero\\(\\)\\) \\{")
+        string(REPLACE
+            "if (geode::cocos::getMousePos().isZero()) {"
+            "#ifdef GEODE_IS_ANDROID\n        { // ECLIPSE_ANDROID_TOUCH_FIX_V2: refresh touch coordinates every event\n#else\n        if (geode::cocos::getMousePos().isZero()) {\n#endif"
+            _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
+    endif()
+
+    # Critical fix: send the actual press/release to ImGui regardless of the
+    # previous frame's WantCaptureMouse state. The old fallback sent a RELEASE
+    # on touch-began whenever WantCaptureMouse was false, so widgets never saw
+    # a mouse-down event on Android.
+    set(_eclipse_old_touch_dispatch [=[		if (io.WantCaptureMouse || shouldBlockInput()) {
+			if (type == CCTOUCHBEGAN) {
+				io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+				io.AddMouseButtonEvent(0, true);
+			} else if (type == CCTOUCHENDED || type == CCTOUCHCANCELLED) {
+				io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+				io.AddMouseButtonEvent(0, false);
+			}
+			if (type == CCTOUCHMOVED) {
+				CCTouchDispatcher::touches(touches, event, CCTOUCHCANCELLED);
+			}
+		} else {
+			if (type != CCTOUCHMOVED) {
+				io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+				io.AddMouseButtonEvent(0, false);
+			}
+			CCTouchDispatcher::touches(touches, event, type);
+		}]=])
+    set(_eclipse_new_touch_dispatch [=[		const bool eclipseCaptureMouse = io.WantCaptureMouse || shouldBlockInput();
+		// ECLIPSE_ANDROID_TOUCH_FIX_V2: always deliver touch down/up to ImGui.
+		// WantCaptureMouse may still be false on the first tap because it is updated by ImGui's frame.
+		if (type == CCTOUCHBEGAN) {
+			io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+			io.AddMouseButtonEvent(0, true);
+		} else if (type == CCTOUCHENDED || type == CCTOUCHCANCELLED) {
+			io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+			io.AddMouseButtonEvent(0, false);
+		}
+		if (eclipseCaptureMouse) {
+			if (type == CCTOUCHMOVED) {
+				CCTouchDispatcher::touches(touches, event, CCTOUCHCANCELLED);
+			}
+		} else {
+			CCTouchDispatcher::touches(touches, event, type);
+		}]=])
+    string(REPLACE "${_eclipse_old_touch_dispatch}" "${_eclipse_new_touch_dispatch}"
         _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
 
+    if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "eclipseCaptureMouse")
+        message(FATAL_ERROR "Could not patch gd-imgui-cocos touch dispatch; expected source block was not found")
+    endif()
     string(REPLACE
-        "using namespace geode::prelude;"
-        "using namespace geode::prelude;\n#ifdef GEODE_IS_ANDROID\nstatic bool s_eclipseFloatingButtonTouchActive = false;\n#endif"
+        "ECLIPSE_ANDROID_TOUCH_FIX_V2: refresh touch coordinates every event"
+        "ECLIPSE_ANDROID_TOUCH_FIX_V2: refresh touch coordinates every event"
         _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
-
-    string(REPLACE
-        "if (!touch) return CCTouchDispatcher::touches(touches, event, type);"
-        "if (!touch) return CCTouchDispatcher::touches(touches, event, type);\n#ifdef GEODE_IS_ANDROID\n        if (type == CCTOUCHBEGAN) {\n            auto* floatingButton = eclipse::gui::FloatingButton::getIfCreated();\n            s_eclipseFloatingButtonTouchActive = floatingButton && floatingButton->isTouchInside(touch);\n        }\n        if (s_eclipseFloatingButtonTouchActive) {\n            CCTouchDispatcher::touches(touches, event, type);\n            if (type == CCTOUCHENDED || type == CCTOUCHCANCELLED)\n                s_eclipseFloatingButtonTouchActive = false;\n            return;\n        }\n#endif"
-        _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
-
-    # On Android, always refresh the touch position. The upstream zero-mouse
-    # check can keep a stale non-zero position and make all ImGui taps miss.
-    string(REPLACE
-        "if (geode::cocos::getMousePos().isZero()) {"
-        "#ifdef GEODE_IS_ANDROID\n        { // ECLIPSE_ANDROID_TOUCH_FIX: refresh touch coordinates every event\n#else\n        if (geode::cocos::getMousePos().isZero()) {\n#endif"
-        _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
-
     file(WRITE "${_eclipse_imgui_cocos_hooks}" "${_eclipse_imgui_cocos_hooks_text}")
 endif()
 CPMAddPackage("gh:prevter/msgpack-for-matjson#12edd5a")
