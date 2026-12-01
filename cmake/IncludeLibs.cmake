@@ -228,6 +228,22 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
         endif()
     endif()
 
+    # Keep Android IME attached while an ImGui text widget still owns focus.
+    # WantTextInput can briefly be false during the frame in which Android opens
+    # the soft keyboard. Detaching here calls ClearActiveID() in the IME delegate,
+    # which drops the text field focus and immediately closes the keyboard.
+    set(_ime_detach_old [=[else if (!io.WantTextInput && ime->isAttached()) {]=])
+    set(_ime_detach_new [=[else if (!io.WantTextInput && ImGui::GetFocusID() == 0 && ime->isAttached()) {]=])
+    string(FIND "${_imgui_backend_src}" "${_ime_detach_old}" _ime_detach_old_pos)
+    if (_ime_detach_old_pos GREATER_EQUAL 0)
+        string(REPLACE "${_ime_detach_old}" "${_ime_detach_new}" _imgui_backend_src "${_imgui_backend_src}")
+    else()
+        string(FIND "${_imgui_backend_src}" "${_ime_detach_new}" _ime_detach_new_pos)
+        if (_ime_detach_new_pos LESS 0)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos IME detach code; refusing an unsafe patch")
+        endif()
+    endif()
+
     file(WRITE "${_imgui_cocos_backend}" "${_imgui_backend_src}")
 endif()
 CPMAddPackage("gh:prevter/msgpack-for-matjson#12edd5a")
