@@ -20,12 +20,6 @@ target_sources(imgui INTERFACE
 set(HAS_IMGUI ON)
 set(IMGUI_HOOK_EARLY OFF)
 
-# Use the dependency's single touch dispatcher hook. The alternate custom
-# hook caused two input paths to compete on Android.
-if (ANDROID)
-    set(IMGUI_ILL_HANDLE_TOUCHES OFF CACHE BOOL "Let gd-imgui-cocos handle Android touches" FORCE)
-endif()
-
 if (NOT ANDROID AND NOT IOS)
     CPMAddPackage(
         NAME discord-presence
@@ -34,72 +28,177 @@ if (NOT ANDROID AND NOT IOS)
     )
 endif()
 
-# Keep an explicit package name so its source directory is stable below.
+# Android touch events are patched in the dependency's single dispatcher.
+# Do not compile a second CCTouchDispatcher hook from this project.
+if (ANDROID)
+    set(IMGUI_ILL_HANDLE_TOUCHES OFF CACHE BOOL "Use the patched gd-imgui-cocos touch dispatcher" FORCE)
+endif()
+
 CPMAddPackage(
     NAME gd_imgui_cocos
     GIT_REPOSITORY "https://github.com/prevter/gd-imgui-cocos.git"
     GIT_TAG "390ffb4"
 )
 
-# Patch two Android issues in the pinned gd-imgui-cocos backend:
-# 1) always refresh touch coordinates (the upstream code only does this if
-#    the system mouse position is zero, which can leave taps at stale coords);
-# 2) validate the focused ImGui text state before opening/reading Android IME.
 if (ANDROID)
     set(_imgui_cocos_hooks "${gd_imgui_cocos_SOURCE_DIR}/src/hooks.cpp")
     set(_imgui_cocos_backend "${gd_imgui_cocos_SOURCE_DIR}/src/backend.cpp")
     if (NOT EXISTS "${_imgui_cocos_hooks}" OR NOT EXISTS "${_imgui_cocos_backend}")
-        message(FATAL_ERROR "gd-imgui-cocos source files were not found; cannot apply Android input fixes")
+        message(FATAL_ERROR "gd-imgui-cocos sources not found; Android input patch cannot be applied")
     endif()
 
+    # Replace the dependency's stateless touch branch with one gesture owner.
     file(READ "${_imgui_cocos_hooks}" _imgui_hooks_src)
-    set(_touch_old "if (geode::cocos::getMousePos().isZero()) {")
-    string(FIND "${_imgui_hooks_src}" "${_touch_old}" _touch_pos)
-    if (_touch_pos GREATER_EQUAL 0)
-        # The enclosing block already checks that 'touch' is non-null.
-        string(REPLACE "${_touch_old}" "if (touch) {" _imgui_hooks_src "${_imgui_hooks_src}")
+    string(FIND "${_imgui_hooks_src}" "static bool s_imguiTouchOwnsGesture" _touch_already_patched)
+    if (_touch_already_patched LESS 0)
+        set(_touch_start [=[#ifndef IMGUI_ILL_HANDLE_TOUCHES
+class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {]=])
+        set(_touch_end [=[
+#endif
+// need imgui to be drawn inbetween glClear]=])
+        string(FIND "${_imgui_hooks_src}" "${_touch_start}" _touch_start_pos)
+        string(FIND "${_imgui_hooks_src}" "${_touch_end}" _touch_end_pos)
+        if (_touch_start_pos LESS 0 OR _touch_end_pos LESS 0 OR _touch_end_pos LESS _touch_start_pos)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos touch dispatcher; refusing an unsafe patch")
+        endif()
+
+        set(_touch_replacement [=[#ifndef IMGUI_ILL_HANDLE_TOUCHES
+static bool s_imguiTouchOwnsGesture = false;
+static bool s_gameTouchOwnsGesture = false;
+
+class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
+    void touches(CCSet* touches, CCEvent* event, unsigned int type) {
+        if (!ImGuiCocos::get().isInitialized() || !touches)
+            return CCTouchDispatcher::touches(touches, event, type);
+
+        auto* touch = static_cast<CCTouch*>(touches->anyObject());
+        if (!touch)
+            return CCTouchDispatcher::touches(touches, event, type);
+
+        auto& io = ImGui::GetIO();
+        const auto pos = ImGuiCocos::cocosToFrame(touch->getLocation());
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        io.AddMousePosEvent(pos.x, pos.y);
+
+        const bool capture = io.WantCaptureMouse || shouldBlockInput();
+
+        if (type == CCTOUCHBEGAN) {
+            // Decide ownership once, at the start of the gesture.
+            s_imguiTouchOwnsGesture = capture;
+            s_gameTouchOwnsGesture = !capture;
+            if (s_imguiTouchOwnsGesture) {
+                io.AddMouseButtonEvent(0, true);
+                return;
+            }
+            io.AddMouseButtonEvent(0, false);
+            return CCTouchDispatcher::touches(touches, event, type);
+        }
+
+        if (type == CCTOUCHMOVED) {
+            if (s_imguiTouchOwnsGesture) {
+                // Do not dispatch movement or a fake cancel to the game.
+                return;
+            }
+
+            if (s_gameTouchOwnsGesture && capture) {
+                // Cancel once only if the game really received the touch begin.
+                CCTouchDispatcher::touches(touches, event, CCTOUCHCANCELLED);
+                s_gameTouchOwnsGesture = false;
+                s_imguiTouchOwnsGesture = true;
+                io.AddMouseButtonEvent(0, true);
+                return;
+            }
+
+            if (s_gameTouchOwnsGesture)
+                return CCTouchDispatcher::touches(touches, event, type);
+
+            if (capture) {
+                s_imguiTouchOwnsGesture = true;
+                io.AddMouseButtonEvent(0, true);
+                return;
+            }
+            return CCTouchDispatcher::touches(touches, event, type);
+        }
+
+        if (type == CCTOUCHENDED || type == CCTOUCHCANCELLED) {
+            io.AddMouseButtonEvent(0, false);
+            if (s_imguiTouchOwnsGesture) {
+                s_imguiTouchOwnsGesture = false;
+                s_gameTouchOwnsGesture = false;
+                return;
+            }
+            if (s_gameTouchOwnsGesture) {
+                s_gameTouchOwnsGesture = false;
+                return CCTouchDispatcher::touches(touches, event, type);
+            }
+            return CCTouchDispatcher::touches(touches, event, type);
+        }
+
+        return CCTouchDispatcher::touches(touches, event, type);
+    }
+};
+]=])
+        string(SUBSTRING "${_imgui_hooks_src}" 0 ${_touch_start_pos} _hooks_before)
+        string(SUBSTRING "${_imgui_hooks_src}" ${_touch_end_pos} -1 _hooks_after)
+        set(_imgui_hooks_src "${_hooks_before}${_touch_replacement}${_hooks_after}")
         file(WRITE "${_imgui_cocos_hooks}" "${_imgui_hooks_src}")
+    endif()
+
+    # Android receives CCTouch coordinates through the hook above. The
+    # backend's per-frame desktop mouse poll must not overwrite them.
+    file(READ "${_imgui_cocos_backend}" _imgui_backend_src)
+    set(_mouse_old [=[if (auto pos = geode::cocos::getMousePos(); !pos.isZero()) {]=])
+    set(_mouse_new "#ifndef GEODE_IS_ANDROID\n\tif (auto pos = geode::cocos::getMousePos(); !pos.isZero()) {")
+    string(FIND "${_imgui_backend_src}" "#ifndef GEODE_IS_ANDROID\n\tif (auto pos = geode::cocos::getMousePos(); !pos.isZero()) {" _mouse_already_patched)
+    string(FIND "${_imgui_backend_src}" "${_mouse_old}" _mouse_pos)
+    if (_mouse_already_patched LESS 0 AND _mouse_pos GREATER_EQUAL 0)
+        string(REPLACE "${_mouse_old}" "${_mouse_new}" _imgui_backend_src "${_imgui_backend_src}")
+        set(_mouse_close "\t\tio.AddMousePosEvent(mouse.x, mouse.y);\n\t}\n")
+        set(_mouse_close_new "\t\tio.AddMousePosEvent(mouse.x, mouse.y);\n\t}\n\t#endif\n")
+        string(FIND "${_imgui_backend_src}" "${_mouse_close}" _mouse_close_pos)
+        if (_mouse_close_pos LESS 0)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos mouse position block; refusing an unsafe patch")
+        endif()
+        string(REPLACE "${_mouse_close}" "${_mouse_close_new}" _imgui_backend_src "${_imgui_backend_src}")
     else()
-        string(FIND "${_imgui_hooks_src}" "if (touch) {" _touch_done_pos)
-        if (_touch_done_pos LESS 0)
-            message(FATAL_ERROR "Unexpected gd-imgui-cocos touch hook; refusing to apply an unverified patch")
+        if (_mouse_already_patched LESS 0)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos mouse polling code; refusing an unsafe patch")
         endif()
     endif()
 
-    file(READ "${_imgui_cocos_backend}" _imgui_backend_src)
-    set(_TAB "\t")
-    set(_NL "\n")
-
-    # Protect against a missing/stale focus ID before dereferencing ImGui's
-    # InputText state in the IME delegate.
-    set(_ime_old "auto& buffer = ImGui::GetInputTextState(ImGui::GetFocusID())->TextA;")
-    set(_ime_new "const auto focusID = ImGui::GetFocusID();${_NL}${_TAB}${_TAB}auto* inputState = focusID ? ImGui::GetInputTextState(focusID) : nullptr;${_NL}${_TAB}${_TAB}if (!inputState) {${_NL}${_TAB}${_TAB}${_TAB}m_text.clear();${_NL}${_TAB}${_TAB}${_TAB}return m_text.c_str();${_NL}${_TAB}${_TAB}}${_NL}${_TAB}${_TAB}const auto& buffer = inputState->TextA;")
+    # Guard Android IME requests against a missing ImGui InputText state.
+    set(_ime_old [=[auto& buffer = ImGui::GetInputTextState(ImGui::GetFocusID())->TextA;]=])
+    set(_ime_new [=[const auto focusID = ImGui::GetFocusID();
+        auto* inputState = focusID ? ImGui::GetInputTextState(focusID) : nullptr;
+        if (!inputState) {
+            m_text.clear();
+            return m_text.c_str();
+        }
+        const auto& buffer = inputState->TextA;]=])
     string(FIND "${_imgui_backend_src}" "${_ime_old}" _ime_pos)
     if (_ime_pos GREATER_EQUAL 0)
         string(REPLACE "${_ime_old}" "${_ime_new}" _imgui_backend_src "${_imgui_backend_src}")
     else()
-        string(FIND "${_imgui_backend_src}" "auto* inputState = focusID ? ImGui::GetInputTextState(focusID) : nullptr;" _ime_done_pos)
-        if (_ime_done_pos LESS 0)
-            message(FATAL_ERROR "Unexpected gd-imgui-cocos IME delegate; refusing to apply an unverified patch")
+        string(FIND "${_imgui_backend_src}" "auto* inputState = focusID ? ImGui::GetInputTextState(focusID) : nullptr;" _ime_already_patched)
+        if (_ime_already_patched LESS 0)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos IME delegate; refusing an unsafe patch")
         endif()
     endif()
 
-    # Do not call attachWithIME unless an active ImGui InputText state exists.
-    set(_attach_old "if (io.WantTextInput && !ime->isAttached()) {")
-    set(_attach_new "if (io.WantTextInput && !ime->isAttached() && ImGui::GetFocusID() != 0 && ImGui::GetInputTextState(ImGui::GetFocusID())) {")
-    string(FIND "${_imgui_backend_src}" "${_attach_old}" _attach_pos)
-    if (_attach_pos GREATER_EQUAL 0)
-        string(REPLACE "${_attach_old}" "${_attach_new}" _imgui_backend_src "${_imgui_backend_src}")
+    set(_ime_attach_old [=[if (io.WantTextInput && !ime->isAttached()) {]=])
+    set(_ime_attach_new [=[if (io.WantTextInput && !ime->isAttached() && ImGui::GetFocusID() != 0 && ImGui::GetInputTextState(ImGui::GetFocusID())) {]=])
+    string(FIND "${_imgui_backend_src}" "${_ime_attach_old}" _ime_attach_pos)
+    if (_ime_attach_pos GREATER_EQUAL 0)
+        string(REPLACE "${_ime_attach_old}" "${_ime_attach_new}" _imgui_backend_src "${_imgui_backend_src}")
     else()
-        string(FIND "${_imgui_backend_src}" "if (io.WantTextInput && !ime->isAttached() && ImGui::GetFocusID() != 0 && ImGui::GetInputTextState(ImGui::GetFocusID())) {" _attach_done_pos)
-        if (_attach_done_pos LESS 0)
-            message(FATAL_ERROR "Unexpected gd-imgui-cocos IME attach path; refusing to apply an unverified patch")
+        string(FIND "${_imgui_backend_src}" "${_ime_attach_new}" _ime_attach_already_patched)
+        if (_ime_attach_already_patched LESS 0)
+            message(FATAL_ERROR "Unexpected gd-imgui-cocos IME attach code; refusing an unsafe patch")
         endif()
     endif()
 
     file(WRITE "${_imgui_cocos_backend}" "${_imgui_backend_src}")
 endif()
-
 CPMAddPackage("gh:prevter/msgpack-for-matjson#12edd5a")
 CPMAddPackage("gh:maxnut/GDR-converter#71104a9")
 CPMAddPackage(
