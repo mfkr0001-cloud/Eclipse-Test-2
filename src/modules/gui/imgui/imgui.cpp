@@ -293,9 +293,6 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
-                // Default explicitly lets touches pass through to GD. While the
-                // Eclipse window is open, consume touches so ImGui controls receive
-                // them without also triggering the game underneath.
                 ImGuiCocos::get().setInputMode(
                     m_isOpened ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
                 );
@@ -598,6 +595,8 @@ namespace eclipse::gui::imgui {
         wantVisible |= isTracingPopupOpen;
         #endif
 
-        ImGuiCocos::get().setVisible(wantVisible);
+        auto& cocos = ImGuiCocos::get();
+        cocos.setInputMode(wantVisible ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default);
+        cocos.setVisible(wantVisible);
     }
 }
