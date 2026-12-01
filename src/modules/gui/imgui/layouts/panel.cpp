@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include <modules/gui/imgui/touch-input.hpp>
 #include <modules/gui/gui.hpp>
 #include <modules/gui/components/base-component.hpp>
 #include <modules/gui/imgui/imgui.hpp>
@@ -89,7 +90,8 @@ namespace eclipse::gui::imgui {
             ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5, 0.5));
             ImGui::PushStyleColor(ImGuiCol_Button, m_selectedTab == i ? style->Colors[ImGuiCol_Button] : ImVec4(0, 0, 0, 0));
             ImGui::PushStyleColor(ImGuiCol_Text, currentTabs[i].isSearchedFor() ? static_cast<ImVec4>(tm->getSearchedColor()) : style->Colors[ImGuiCol_Text]);
-            if (ImGui::Button(it.c_str(), ImVec2(160 * scale, 40 * scale))) {
+            bool tabPressed = touchPressed(ImGui::Button(it.c_str(), ImVec2(160 * scale, 40 * scale)));
+            if (tabPressed) {
                 m_selectedTab = i;
             }
             ImGui::PopStyleColor(2);
