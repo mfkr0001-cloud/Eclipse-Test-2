@@ -1,4 +1,5 @@
 #include "megahack.hpp"
+#include <modules/gui/imgui/touch-input.hpp>
 
 #include <imgui.h>
 #include <modules/gui/color.hpp>
@@ -22,7 +23,7 @@ namespace eclipse::gui::imgui::themes {
 
         ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
 
-        bool toggled = ImGui::Button(label.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0));
+        bool toggled = touchPressed(ImGui::Button(label.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0)));
         if (toggled) value = !value;
         postDraw();
 
@@ -66,14 +67,14 @@ namespace eclipse::gui::imgui::themes {
         auto buttonSize = ImVec2(availWidth - arrowWidth, 0);
         auto arrowSize = ImVec2(arrowWidth, 0);
 
-        bool toggled = ImGui::Button(label.c_str(), buttonSize);
+        bool toggled = touchPressed(ImGui::Button(label.c_str(), buttonSize));
         if (toggled) value = !value;
         postDraw();
 
         ImGui::SameLine(0, 0);
 
         ImGui::PopStyleVar(2);
-        bool openPopup = ImGui::Button(fmt::format("##open_{}", label).c_str(), arrowSize);
+        bool openPopup = touchPressed(ImGui::Button(fmt::format("##open_{}", label).c_str(), arrowSize));
         ImGui::PopItemWidth();
         ImGui::PopStyleColor(4);
 
@@ -116,7 +117,7 @@ namespace eclipse::gui::imgui::themes {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.07f, 0.07f, 0.07f, 0.5f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.04f, 0.04f, 0.04f, 0.5f));
 
-        bool pressed = ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0));
+        bool pressed = touchPressed(ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0)));
 
         ImGui::PopStyleColor(isSearchedFor ? 4 : 3);
 
