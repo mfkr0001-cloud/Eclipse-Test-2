@@ -27,7 +27,11 @@ namespace eclipse::gui::imgui::themes {
         constexpr float ccPadding = 10.0f;
 
         ImGui::PushID(label.c_str());
-        bool const pressed = ImGui::InvisibleButton("##megaoverlay-toggle", ImVec2(rowWidth, rowHeight));
+        // Keep the row as a normal ImGui item for hit-testing, but react on
+        // the initial touch-down. This avoids depending on Android delivering
+        // a matching release event to the same ImGui item.
+        ImGui::InvisibleButton("##megaoverlay-toggle", ImVec2(rowWidth, rowHeight));
+        bool const pressed = ImGui::IsItemClicked(ImGuiMouseButton_Left);
         bool const hovered = ImGui::IsItemHovered();
         if (pressed)
             value = !value;
