@@ -212,14 +212,18 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
         endif()
     endif()
 
-    set(_ime_attach_old [=[if (io.WantTextInput && !ime->isAttached()) {]=])
-    set(_ime_attach_new [=[if (io.WantTextInput && !ime->isAttached() && ImGui::GetFocusID() != 0 && ImGui::GetInputTextState(ImGui::GetFocusID())) {]=])
-    string(FIND "${_imgui_backend_src}" "${_ime_attach_old}" _ime_attach_pos)
-    if (_ime_attach_pos GREATER_EQUAL 0)
-        string(REPLACE "${_ime_attach_old}" "${_ime_attach_new}" _imgui_backend_src "${_imgui_backend_src}")
+    # Do not require GetInputTextState() to exist before attaching the Android
+    # IME. On the first frame after a touch focuses InputFloat/InputText, that
+    # internal state may not be available yet; the extra guard prevented the
+    # on-screen keyboard from opening. getContentText() above remains null-safe.
+    set(_ime_attach_guarded [=[if (io.WantTextInput && !ime->isAttached() && ImGui::GetFocusID() != 0 && ImGui::GetInputTextState(ImGui::GetFocusID())) {]=])
+    set(_ime_attach_normal [=[if (io.WantTextInput && !ime->isAttached()) {]=])
+    string(FIND "${_imgui_backend_src}" "${_ime_attach_guarded}" _ime_attach_guarded_pos)
+    if (_ime_attach_guarded_pos GREATER_EQUAL 0)
+        string(REPLACE "${_ime_attach_guarded}" "${_ime_attach_normal}" _imgui_backend_src "${_imgui_backend_src}")
     else()
-        string(FIND "${_imgui_backend_src}" "${_ime_attach_new}" _ime_attach_already_patched)
-        if (_ime_attach_already_patched LESS 0)
+        string(FIND "${_imgui_backend_src}" "${_ime_attach_normal}" _ime_attach_normal_pos)
+        if (_ime_attach_normal_pos LESS 0)
             message(FATAL_ERROR "Unexpected gd-imgui-cocos IME attach code; refusing an unsafe patch")
         endif()
     endif()
