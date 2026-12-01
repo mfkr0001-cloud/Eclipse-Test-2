@@ -293,9 +293,16 @@ namespace eclipse::gui::imgui {
             })
             .draw([this] {
                 if (!s_initialized) return;
+#ifdef GEODE_IS_ANDROID
+                // The Android touch dispatcher decides gesture ownership at
+                // CCTOUCHBEGAN. While the menu is open, force it to route taps
+                // to ImGui so feature-row presses are not consumed by the game.
                 ImGuiCocos::get().setInputMode(
                     m_isOpened ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
                 );
+#else
+                ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Default);
+#endif
                 draw();
                 drawFinished();
             });
@@ -309,9 +316,16 @@ namespace eclipse::gui::imgui {
     }
 
     void ImGuiRenderer::draw() {
-        // Keep the same display-width scaling as the desktop renderer so
-        // window widths, text and spacing match the Windows PC View.
+#ifdef GEODE_IS_ANDROID
+        // Use the shorter screen edge so portrait and landscape phones have
+        // comparable control sizes. PC View needs a slightly larger baseline
+        // on phones because its desktop-style windows otherwise look too small.
+        auto const displaySize = ImGui::GetIO().DisplaySize;
+        auto const shortSide = std::min(displaySize.x, displaySize.y);
+        auto scale = std::clamp(shortSide / 900.f, 0.85f, 1.15f);
+#else
         auto scale = ImGui::GetIO().DisplaySize.x / 1920.f;
+#endif
         config::setTemp("ui.scale", scale);
 
         bool wantVisible = m_isOpened;
@@ -588,8 +602,6 @@ namespace eclipse::gui::imgui {
         wantVisible |= isTracingPopupOpen;
         #endif
 
-        auto& cocos = ImGuiCocos::get();
-        cocos.setInputMode(wantVisible ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default);
-        cocos.setVisible(wantVisible);
+        ImGuiCocos::get().setVisible(wantVisible);
     }
 }
