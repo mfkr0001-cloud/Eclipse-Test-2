@@ -19,7 +19,7 @@ namespace eclipse::gui {
         return s_instance;
     }
 
-    bool FloatingButton::isTouchInside(CCTouch* touch) const {
+    bool FloatingButton::isTouchInside(CCTouch* touch) {
         if (!touch || !m_sprite || !this->isVisible() || shouldHide())
             return false;
 
