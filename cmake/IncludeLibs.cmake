@@ -64,7 +64,7 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {]=])
         # This avoids matching an earlier #endif elsewhere in hooks.cpp and
         # tolerates comments/blank lines after the dispatcher.
         string(SUBSTRING "${_imgui_hooks_src}" ${_touch_start_pos} -1 _touch_tail)
-        string(FIND "${_touch_tail}" "\\n#endif" _touch_end_rel)
+        string(FIND "${_touch_tail}" "\n#endif" _touch_end_rel)
         if (_touch_end_rel LESS 0)
             message(FATAL_ERROR "gd-imgui-cocos touch dispatcher end marker not found")
         endif()
