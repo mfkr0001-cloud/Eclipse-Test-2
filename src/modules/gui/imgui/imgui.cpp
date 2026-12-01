@@ -309,16 +309,9 @@ namespace eclipse::gui::imgui {
     }
 
     void ImGuiRenderer::draw() {
-#ifdef GEODE_IS_ANDROID
-        // Use the shorter screen edge so portrait and landscape phones have
-        // comparable control sizes. PC View needs a slightly larger baseline
-        // on phones because its desktop-style windows otherwise look too small.
-        auto const displaySize = ImGui::GetIO().DisplaySize;
-        auto const shortSide = std::min(displaySize.x, displaySize.y);
-        auto scale = std::clamp(shortSide / 900.f, 0.85f, 1.15f);
-#else
+        // Keep the same display-width scaling as the desktop renderer so
+        // window widths, text and spacing match the Windows PC View.
         auto scale = ImGui::GetIO().DisplaySize.x / 1920.f;
-#endif
         config::setTemp("ui.scale", scale);
 
         bool wantVisible = m_isOpened;
