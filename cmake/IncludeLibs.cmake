@@ -54,8 +54,7 @@ if (ANDROID)
         set(_touch_start [=[#ifndef IMGUI_ILL_HANDLE_TOUCHES
 class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {]=])
         set(_touch_end [=[
-#endif
-// need imgui to be drawn inbetween glClear]=])
+#endif]=])
         string(FIND "${_imgui_hooks_src}" "${_touch_start}" _touch_start_pos)
         string(FIND "${_imgui_hooks_src}" "${_touch_end}" _touch_end_pos)
         if (_touch_start_pos LESS 0 OR _touch_end_pos LESS 0 OR _touch_end_pos LESS _touch_start_pos)
