@@ -298,6 +298,9 @@ namespace eclipse::gui::imgui {
                 ImGuiCocos::get().setInputMode(
                     m_isOpened ? ImGuiCocos::InputMode::Blocking : ImGuiCocos::InputMode::Default
                 );
+#ifdef GEODE_IS_ANDROID
+                applyTouchPosition();
+#endif
                 draw();
                 drawFinished();
             });
