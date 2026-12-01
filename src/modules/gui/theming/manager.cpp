@@ -16,7 +16,7 @@ namespace eclipse::gui {
     };
 
     int getDefaultThemeIndex(std::vector<ThemeMeta> const& themes) {
-        #ifdef GEODE_IS_DESKTOP
+        #if defined(GEODE_IS_DESKTOP) || defined(GEODE_IS_ANDROID)
         static auto defaultPath = geode::Mod::get()->getResourcesDir() / "Themes" / "megaoverlay.json";
         #else
         static auto defaultPath = geode::Mod::get()->getResourcesDir() / "Themes" / "catppuccinmacchiato.json";
@@ -50,7 +50,7 @@ namespace eclipse::gui {
     }
 
     void ThemeManager::setDefaults() {
-        #ifdef GEODE_IS_DESKTOP
+        #if defined(GEODE_IS_DESKTOP) || defined(GEODE_IS_ANDROID)
         m_renderer = RendererType::ImGui;
         m_layoutMode = imgui::LayoutMode::Tabbed;
         #else
@@ -58,7 +58,11 @@ namespace eclipse::gui {
         m_layoutMode = imgui::LayoutMode::Panel;
         #endif
 
+#ifdef GEODE_IS_ANDROID
+        m_componentTheme = imgui::ComponentTheme::MegaOverlay;
+#else
         m_componentTheme = imgui::ComponentTheme::MegaHack;
+#endif
         m_schemaVersion = THEME_SCHEMA_VERSION;
 
         m_uiScale = 1.f;
