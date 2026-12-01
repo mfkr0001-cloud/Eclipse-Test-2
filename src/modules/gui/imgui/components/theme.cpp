@@ -312,28 +312,39 @@ namespace eclipse::gui::imgui {
         auto value = combo->getValue();
         auto title = i18n::get(combo->getTitle());
 
+        // BeginCombo's internal activation uses ImGui's release-based button
+        // behavior. On Android the touch dispatcher can deliver the down event
+        // without a matching release, so open the popup from our touch-aware
+        // button instead.
+        ImGui::PushID(combo->getId().c_str());
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * (title.empty() ? .9f : .5f));
-        if (ImGui::BeginCombo(
-            fmt::format("##{}", title).c_str(),
-            value.empty() ? "None" : value.stem().value_or(asp::fs::PathView{}).data()
-        )) {
+        auto preview = value.empty()
+            ? std::string("None")
+            : std::string(value.stem().value_or(asp::fs::PathView{}));
+        bool openFiles = touchPressed(ImGui::Button(preview.c_str(), ImVec2(ImGui::CalcItemWidth(), 0.f)));
+        if (openFiles)
+            ImGui::OpenPopup("##filesystem-popup");
+
+        if (ImGui::BeginPopup("##filesystem-popup")) {
             ImGui::InputText("##search", combo->getSearchBuffer());
             for (int n = 0; n < items.size(); n++) {
                 auto option = std::string(items[n].stem().value_or(asp::fs::PathView{}));
-                if(geode::utils::string::toLower(option).find(geode::utils::string::toLower(*combo->getSearchBuffer())) != std::string::npos) {
+                if (geode::utils::string::toLower(option).find(geode::utils::string::toLower(*combo->getSearchBuffer())) != std::string::npos) {
                     bool const is_selected = (value == items[n]);
                     bool selected = touchPressed(ImGui::Selectable(option.c_str(), is_selected));
                     if (selected) {
                         combo->setValue(n);
                         combo->triggerCallback(n);
+                        ImGui::CloseCurrentPopup();
                     }
 
                     if (is_selected) ImGui::SetItemDefaultFocus();
                 }
             }
-            ImGui::EndCombo();
+            ImGui::EndPopup();
         }
         ImGui::PopItemWidth();
+        ImGui::PopID();
 
         ImGui::SetNextItemWidth(5.f);
         ImGui::SameLine();
