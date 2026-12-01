@@ -88,7 +88,7 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
         io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
         io.AddMousePosEvent(pos.x, pos.y);
 
-        const bool capture = io.WantCaptureMouse || shouldBlockInput();
+        const bool capture = ImGuiCocos::get().isVisible() || io.WantCaptureMouse || shouldBlockInput();
 
         if (type == CCTOUCHBEGAN) {
             // Decide ownership once, at the start of the gesture.
