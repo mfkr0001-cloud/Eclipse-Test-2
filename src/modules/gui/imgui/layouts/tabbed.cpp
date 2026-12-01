@@ -178,8 +178,9 @@ namespace eclipse::gui::imgui {
         auto margin = tm->getWindowMargin() * scale;
         ImVec2 screenSize = ImGui::GetIO().DisplaySize;
 
-        float windowWidth = Window::MIN_SIZE.x * scale;
-        auto columns = static_cast<int>((screenSize.x - margin) / (windowWidth + margin));
+        float baseWindowWidth = Window::MIN_SIZE.x * scale;
+        auto columns = std::max(1, static_cast<int>((screenSize.x - margin) / (baseWindowWidth + margin)));
+        float windowWidth = Window::getLayoutWindowWidth(scale);
 
         float freeSpace = margin;
         if (config::get<"menu.horizontallyCenter", bool>(true)) {
