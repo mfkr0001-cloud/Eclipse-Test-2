@@ -155,6 +155,38 @@ if (NOT _eclipse_imgui_cocos_hooks_text MATCHES "ECLIPSE_ANDROID_TOUCH_FIX_V2")
         _eclipse_imgui_cocos_hooks_text "${_eclipse_imgui_cocos_hooks_text}")
     file(WRITE "${_eclipse_imgui_cocos_hooks}" "${_eclipse_imgui_cocos_hooks_text}")
 endif()
+
+# Fix a crash in gd-imgui-cocos' Android/iOS keyboard bridge. When the soft
+# keyboard is attached, Java immediately calls ImGuiIMEDelegate::getContentText(),
+# which dereferenced ImGui::GetInputTextState(...) without a null check. That
+# pointer is null whenever no text field currently owns the focus id, which
+# crashed the game (SIGSEGV at address 0x18). Guard it and fall back to the
+# active id; return an empty string when there is no active text field.
+set(_eclipse_imgui_cocos_backend "${gd_imgui_cocos_SOURCE_DIR}/src/backend.cpp")
+if (NOT EXISTS "${_eclipse_imgui_cocos_backend}")
+    message(FATAL_ERROR "gd-imgui-cocos backend.cpp was not found: ${_eclipse_imgui_cocos_backend}")
+endif()
+file(READ "${_eclipse_imgui_cocos_backend}" _eclipse_imgui_cocos_backend_text)
+if (NOT _eclipse_imgui_cocos_backend_text MATCHES "ECLIPSE_IME_NULL_FIX")
+    set(_eclipse_ime_old "auto& buffer = ImGui::GetInputTextState(ImGui::GetFocusID())->TextA;")
+    string(FIND "${_eclipse_imgui_cocos_backend_text}" "${_eclipse_ime_old}" _eclipse_ime_pos)
+    if (_eclipse_ime_pos EQUAL -1)
+        message(FATAL_ERROR "gd-imgui-cocos getContentText changed; Eclipse IME null-pointer patch could not be applied safely")
+    endif()
+    set(_eclipse_ime_new [=[ImGuiInputTextState* eclipseInputState = nullptr; // ECLIPSE_IME_NULL_FIX
+		if (ImGui::GetCurrentContext()) {
+			eclipseInputState = ImGui::GetInputTextState(ImGui::GetFocusID());
+			if (!eclipseInputState) eclipseInputState = ImGui::GetInputTextState(ImGui::GetCurrentContext()->ActiveId);
+		}
+		if (!eclipseInputState) {
+			m_text.clear();
+			return m_text.c_str();
+		}
+		auto& buffer = eclipseInputState->TextA;]=])
+    string(REPLACE "${_eclipse_ime_old}" "${_eclipse_ime_new}"
+        _eclipse_imgui_cocos_backend_text "${_eclipse_imgui_cocos_backend_text}")
+    file(WRITE "${_eclipse_imgui_cocos_backend}" "${_eclipse_imgui_cocos_backend_text}")
+endif()
 CPMAddPackage("gh:prevter/msgpack-for-matjson#12edd5a")
 CPMAddPackage("gh:maxnut/GDR-converter#71104a9")
 CPMAddPackage(
