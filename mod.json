@@ -108,19 +108,6 @@
 				"mac",
 				"ios"
 			]
-		},
-		"interface-mode": {
-			"name": "Interface Mode",
-			"description": "Switch between the desktop-style PC interface and the touch-friendly Mobile interface.",
-			"type": "string",
-			"one-of": [
-				"PC View",
-				"Mobile View"
-			],
-			"default": "Mobile View",
-			"platforms": [
-				"android"
-			]
 		}
 	}
 }
