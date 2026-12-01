@@ -1,9 +1,22 @@
 #include "window.hpp"
+#include <algorithm>
 #include <modules/config/config.hpp>
 #include <modules/gui/imgui/imgui.hpp>
 #include <modules/gui/theming/manager.hpp>
 
 namespace eclipse::gui::imgui {
+
+    float Window::getLayoutWindowWidth(float scale) {
+        auto screenSize = ImGui::GetIO().DisplaySize;
+#ifdef GEODE_IS_ANDROID
+        auto margin = ThemeManager::get()->getWindowMargin() * scale;
+        auto baseWidth = MIN_SIZE.x * scale;
+        auto columns = std::max(1, static_cast<int>((screenSize.x - margin) / (baseWidth + margin)));
+        return std::max(baseWidth, (screenSize.x - margin * (columns + 1)) / columns);
+#else
+        return MIN_SIZE.x * scale;
+#endif
+    }
 
     Window::Window(std::string title, Function<void()>&& onDraw) {
         m_title = std::move(title);
@@ -24,12 +37,13 @@ namespace eclipse::gui::imgui {
         // Calculate distance to the bottom to make window fit the screen
         auto screenSize = ImGui::GetIO().DisplaySize;
         auto maxSizeH = MAX_SIZE.y * scale;
-        auto bottomMargin = tm->getWindowMargin();
+        auto bottomMargin = tm->getWindowMargin() * scale;
+        auto layoutWidth = getLayoutWindowWidth(scale);
         if (m_position.y + m_size.y > screenSize.y - bottomMargin - 1) // -1 to prevent flickering
             maxSizeH = screenSize.y - m_position.y - bottomMargin;
 
-        ImGui::SetNextWindowSizeConstraints({MIN_SIZE.x * scale, MIN_SIZE.y * scale},
-                                            {MAX_SIZE.x * scale, maxSizeH});
+        ImGui::SetNextWindowSizeConstraints({layoutWidth, MIN_SIZE.y * scale},
+                                            {layoutWidth, maxSizeH});
 
         ImGui::SetNextWindowCollapsed(!m_isOpen, ImGuiCond_Always);
 
