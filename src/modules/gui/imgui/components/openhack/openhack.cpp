@@ -1,4 +1,5 @@
 #include "openhack.hpp"
+#include <modules/gui/imgui/touch-input.hpp>
 
 #include <imgui.h>
 #include <modules/gui/color.hpp>
@@ -23,7 +24,7 @@ namespace eclipse::gui::imgui::themes {
         auto availWidth = ImGui::GetContentRegionAvail().x;
         if (hasSettings) availWidth -= availWidth * 0.13f;
 
-        bool clicked = ImGui::Button(label.c_str(), ImVec2(availWidth, 0));
+        bool clicked = touchPressed(ImGui::Button(label.c_str(), ImVec2(availWidth, 0)));
         if (clicked) value = !value;
         postDraw();
 
@@ -58,7 +59,7 @@ namespace eclipse::gui::imgui::themes {
         auto arrowSize = ImVec2(availWidth * 0.18f, 0);
         ImGui::SameLine(availWidth - (arrowSize.x / 2.f), 0);
         ImGui::SetNextItemWidth(arrowSize.x);
-        bool openPopup = ImGui::ArrowButton(fmt::format("##open_{}", label).c_str(), ImGuiDir_Right);
+        bool openPopup = touchPressed(ImGui::ArrowButton(fmt::format("##open_{}", label).c_str(), ImGuiDir_Right));
         ImGui::PopItemWidth();
         ImGui::PopStyleColor(4);
 
@@ -94,7 +95,7 @@ namespace eclipse::gui::imgui::themes {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, static_cast<ImVec4>(hoveredBgColor));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, static_cast<ImVec4>(activatedBgColor));
 
-        bool pressed = ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0));
+        bool pressed = touchPressed(ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0)));
 
         ImGui::PopStyleColor(4);
         ImGui::PopItemWidth();
