@@ -215,10 +215,9 @@ namespace eclipse::gui {
         // Android exposes explicit PC View / Mobile View modes. Desktop and iOS
         // keep the original ImGui / Cocos selector.
 #ifdef GEODE_IS_ANDROID
-        // Android uses the same desktop ImGui interface as Windows/macOS.
-        // The previous Mobile View selector could silently switch the renderer
-        // back to Cocos and produce a completely different menu.
-        type = RendererType::ImGui;
+        type = geode::getMod()->getSettingValue<std::string>("android-menu-style") == "PC View"
+            ? RendererType::ImGui
+            : RendererType::Cocos2d;
 #else
         type = geode::getMod()->getSettingValue<std::string>("menu-style") == "ImGui"
             ? RendererType::ImGui
