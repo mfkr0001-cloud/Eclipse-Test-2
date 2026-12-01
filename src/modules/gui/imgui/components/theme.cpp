@@ -1,4 +1,5 @@
 #include "theme.hpp"
+#include <modules/gui/imgui/touch-input.hpp>
 
 #include <imgui-cocos.hpp>
 #include <misc/cpp/imgui_stdlib.h>
@@ -123,9 +124,11 @@ namespace eclipse::gui::imgui {
             if (keybind.has_value()) {
                 auto& keybindRef = keybind->get();
 
-                if (!keybindRef.isInitialized() && ImGui::MenuItem(i18n::get("keybinds.add").data())) {
+                bool addKeybind = touchPressed(ImGui::MenuItem(i18n::get("keybinds.add").data()));
+                bool removeKeybind = touchPressed(ImGui::MenuItem(i18n::get("keybinds.remove").data()));
+                if (!keybindRef.isInitialized() && addKeybind) {
                     keybinds->setKeybindState(id, true);
-                } else if (keybindRef.isInitialized() && ImGui::MenuItem(i18n::get("keybinds.remove").data())) {
+                } else if (keybindRef.isInitialized() && removeKeybind) {
                     keybinds->setKeybindState(id, false);
                 }
             }
@@ -251,7 +254,9 @@ namespace eclipse::gui::imgui {
             ImGui::PushStyleColor(ImGuiCol_Text, static_cast<ImVec4>(ThemeManager::get()->getSearchedColor()));
 
         ImGui::PushStyleColor(ImGuiCol_CheckMark, static_cast<ImVec4>(ThemeManager::get()->getCheckboxCheckmarkColor()));
-        if (ImGui::RadioButton(i18n::get(radio->getTitle()).data(), &value, radio->getChoice())) {
+        bool radioPressed = touchPressed(ImGui::RadioButton(i18n::get(radio->getTitle()).data(), &value, radio->getChoice()));
+        if (radioPressed) {
+            value = radio->getChoice();
             radio->setValue(value);
             radio->triggerCallback(value);
         }
@@ -276,7 +281,8 @@ namespace eclipse::gui::imgui {
         if (ImGui::BeginCombo(fmt::format("##{}", title).c_str(), preview.c_str())) {
             for (int n = 0; n < items.size(); n++) {
                 bool const is_selected = (value == n);
-                if (ImGui::Selectable(items[n].c_str(), is_selected)) {
+                bool selected = touchPressed(ImGui::Selectable(items[n].c_str(), is_selected));
+                if (selected) {
                     combo->setValue(n);
                     combo->triggerCallback(n);
                 }
@@ -316,7 +322,8 @@ namespace eclipse::gui::imgui {
                 auto option = std::string(items[n].stem().value_or(asp::fs::PathView{}));
                 if(geode::utils::string::toLower(option).find(geode::utils::string::toLower(*combo->getSearchBuffer())) != std::string::npos) {
                     bool const is_selected = (value == items[n]);
-                    if (ImGui::Selectable(option.c_str(), is_selected)) {
+                    bool selected = touchPressed(ImGui::Selectable(option.c_str(), is_selected));
+                    if (selected) {
                         combo->setValue(n);
                         combo->triggerCallback(n);
                     }
@@ -563,7 +570,7 @@ namespace eclipse::gui::imgui {
 
         auto key = config::get<keybinds::KeybindProps>(keybind->getId(), keybinds::Keys::None);
         auto keyName = keybinds::keyToString(key);
-        bool changed = ImGui::Button(keyName.c_str(), ImVec2(availWidth * 0.38f, 0));
+        bool changed = touchPressed(ImGui::Button(keyName.c_str(), ImVec2(availWidth * 0.38f, 0)));
         ImGui::PopStyleColor(3);
         ImGui::PopStyleVar();
 
@@ -617,7 +624,7 @@ namespace eclipse::gui::imgui {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.07f, 0.07f, 0.07f, 0.5f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.04f, 0.04f, 0.04f, 0.5f));
-            bool deleteClicked = ImGui::Button("X", ImVec2(availWidth * 0.1f, 0));
+            bool deleteClicked = touchPressed(ImGui::Button("X", ImVec2(availWidth * 0.1f, 0)));
             ImGui::PopStyleColor(3);
             ImGui::PopStyleVar();
             if (deleteClicked) {
@@ -850,6 +857,10 @@ namespace eclipse::gui::imgui {
         ImGui::PushStyleColor(ImGuiCol_FrameBg, static_cast<ImVec4>(tm->getCheckboxBackgroundColor()));
 
         bool result = ImGui::Checkbox(label.c_str(), &value);
+        if (ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen) {
+            result = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+            if (result) value = !value;
+        }
         postDraw();
 
         ImGui::PopStyleColor(3);
@@ -872,7 +883,7 @@ namespace eclipse::gui::imgui {
         auto arrowSize = ImVec2(availWidth * 0.18f, 0);
         ImGui::SameLine(availWidth - (arrowSize.x / 2.f), 0);
         ImGui::SetNextItemWidth(arrowSize.x);
-        bool openPopup = ImGui::ArrowButton(fmt::format("##open_{}", label).c_str(), ImGuiDir_Right);
+        bool openPopup = touchPressed(ImGui::ArrowButton(fmt::format("##open_{}", label).c_str(), ImGuiDir_Right));
         ImGui::PopItemWidth();
 
         std::string popupName = popupId.empty() ? fmt::format("##{}", label) : popupId;
@@ -903,7 +914,7 @@ namespace eclipse::gui::imgui {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, static_cast<ImVec4>(tm->getButtonHoveredBackground()));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, static_cast<ImVec4>(tm->getButtonActivatedBackground()));
 
-        bool pressed = ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0));
+        bool pressed = touchPressed(ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0)));
 
         ImGui::PopStyleColor(4);
         ImGui::PopItemWidth();
