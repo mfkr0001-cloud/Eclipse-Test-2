@@ -358,30 +358,34 @@ $on_mod(Loaded) {
     );
 
 #ifdef GEODE_IS_ANDROID
-    // Match the desktop menu: ImGui renderer, tabbed floating windows and the
-    // exact built-in MegaOverlay preset used by the Windows screenshot.
     auto* theme = gui::ThemeManager::get();
-    const bool firstPcStyleLaunch = !config::get<bool>("interface.pc-style-preset-initialized", false);
-    if (firstPcStyleLaunch) {
-        auto presetPath = mod->getResourcesDir() / "Themes" / "megaoverlay.json";
-        if (theme->loadTheme(presetPath)) {
-            // Remove stale mobile/experimental window coordinates. TabbedLayout
-            // will arrange all windows using the desktop stacking algorithm.
-            config::set("windows", std::vector<matjson::Value>{});
-            config::set<bool>("menu.stackWindows", true);
-            config::set<bool>("menu.horizontallyCenter", true);
-            config::set<bool>("interface.pc-style-preset-initialized", true);
-            config::save();
+    auto applyAndroidMenuStyle = [theme, mod](std::string const& style) {
+        const bool pcView = style == "PC View";
+        if (pcView) {
+            const bool firstPcStyleLaunch = !config::get<bool>("interface.pc-style-preset-initialized", false);
+            if (firstPcStyleLaunch) {
+                auto presetPath = mod->getResourcesDir() / "Themes" / "megaoverlay.json";
+                if (theme->loadTheme(presetPath)) {
+                    config::set("windows", std::vector<matjson::Value>{});
+                    config::set<bool>("menu.stackWindows", true);
+                    config::set<bool>("menu.horizontallyCenter", true);
+                    config::set<bool>("interface.pc-style-preset-initialized", true);
+                    config::save();
+                } else {
+                    geode::log::error("Failed to load the Android PC View MegaOverlay preset");
+                }
+            }
+            theme->setRenderer(gui::RendererType::ImGui);
+            theme->setLayoutMode(gui::imgui::LayoutMode::Tabbed);
         } else {
-            geode::log::error("Failed to load the Android PC View MegaOverlay preset");
+            theme->setRenderer(gui::RendererType::Cocos2d);
         }
-    }
+        theme->saveTheme();
+    };
 
-    // Keep the desktop window layout on every launch, even if an old Geode
-    // setting still contains the removed "Mobile View" option.
-    theme->setRenderer(gui::RendererType::ImGui);
-    theme->setLayoutMode(gui::imgui::LayoutMode::Tabbed);
-    theme->saveTheme();
+    auto androidMenuStyle = mod->getSettingValue<std::string>("android-menu-style");
+    applyAndroidMenuStyle(androidMenuStyle);
+    geode::listenForSettingChanges<std::string>("android-menu-style", applyAndroidMenuStyle);
 #else
     geode::listenForSettingChanges<std::string>("menu-style", [](std::string const& style) {
         gui::ThemeManager::get()->setRenderer(
