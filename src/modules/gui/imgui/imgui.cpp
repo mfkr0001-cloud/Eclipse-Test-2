@@ -286,9 +286,12 @@ namespace eclipse::gui::imgui {
                 io.IniFilename = nullptr;
 #ifdef GEODE_IS_ANDROID
                 // Android taps can enqueue touch-down and touch-up between two
-                // ImGui frames. Do not trickle these events across frames: the
-                // widgets must receive the complete tap in the same frame.
-                io.ConfigInputTrickleEventQueue = false;
+                // ImGui frames. Trickling MUST stay enabled: ImGui then applies
+                // the press in one frame and the release in the next, so
+                // widgets see a full click. With trickling disabled, a fast tap
+                // collapses to "up" and the click is lost (hover/tooltip still
+                // works, but toggles and the close button do not activate).
+                io.ConfigInputTrickleEventQueue = true;
 #endif
                 // disable error recovery tooltip and logs
                 io.ConfigErrorRecoveryEnableTooltip = false;
