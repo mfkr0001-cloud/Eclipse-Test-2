@@ -342,6 +342,8 @@ namespace eclipse::gui::imgui {
             );
             ImGui::SetNextWindowSize(ImVec2(buttonSize, buttonSize), ImGuiCond_Always);
             ImGui::SetNextWindowBgAlpha(0.92f);
+            // Keep the close control above tabs and every other PC View window.
+            ImGui::SetNextWindowFocus();
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * scale, 2.f * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.f * scale);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f * scale);
@@ -349,7 +351,6 @@ namespace eclipse::gui::imgui {
                 ImGuiWindowFlags_NoDecoration |
                 ImGuiWindowFlags_NoMove |
                 ImGuiWindowFlags_NoSavedSettings |
-                ImGuiWindowFlags_NoFocusOnAppearing |
                 ImGuiWindowFlags_NoNav;
             if (ImGui::Begin("##eclipse-pc-view-close", nullptr, closeFlags)) {
                 closeMenu = ImGui::Button("X", ImVec2(-1.f, -1.f));
