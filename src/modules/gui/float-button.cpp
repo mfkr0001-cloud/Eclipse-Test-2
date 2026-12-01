@@ -7,9 +7,24 @@
 using namespace cocos2d;
 
 namespace eclipse::gui {
+    FloatingButton* FloatingButton::s_instance = nullptr;
+
     FloatingButton* FloatingButton::get() {
         static FloatingButton* instance = create();
+        s_instance = instance;
         return instance;
+    }
+
+    FloatingButton* FloatingButton::getIfCreated() {
+        return s_instance;
+    }
+
+    bool FloatingButton::isTouchInside(CCTouch* touch) const {
+        if (!touch || !m_sprite || !this->isVisible() || shouldHide())
+            return false;
+
+        auto touchPos = this->convertToNodeSpace(touch->getLocation());
+        return ccpDistance(touchPos, m_sprite->getPosition()) <= getRadius();
     }
 
     void FloatingButton::setCallback(Function<void()>&& callback) {
