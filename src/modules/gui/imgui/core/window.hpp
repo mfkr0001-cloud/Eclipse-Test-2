@@ -16,6 +16,10 @@ namespace eclipse::gui::imgui {
         static constexpr ImVec2 MIN_SIZE{220, 1}; // Minimum window size
         static constexpr ImVec2 MAX_SIZE{220, 1000}; // Maximum window size
 
+        // Width used by the auto-stacked desktop layout. On Android PC View it
+        // expands columns to use the available landscape screen width.
+        static float getLayoutWindowWidth(float scale);
+
     public:
         /// @brief Create new instance of `Window` with default title and draw callback
         Window() : m_title("Window"), m_isOpen(true), m_position(0, 0), m_drawPosition(0, 0), m_size(MIN_SIZE) {}
