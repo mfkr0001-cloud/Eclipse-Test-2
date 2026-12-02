@@ -96,6 +96,7 @@ namespace eclipse::gui::imgui::themes {
         if (openPopup)
             ImGui::OpenPopup(popupName.c_str());
 
+        ImGui::SetNextWindowFocus();
         ImGui::SetNextWindowSizeConstraints(ImVec2(240 * tm->getGlobalScale(), 0), ImVec2(FLT_MAX, FLT_MAX));
         if (ImGui::BeginPopup(popupName.c_str()/*, ImGuiWindowFlags_NoMove*/)) {
             callback();
