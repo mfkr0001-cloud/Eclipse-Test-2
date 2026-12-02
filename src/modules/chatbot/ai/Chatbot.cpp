@@ -6,6 +6,7 @@
 #include <modules/gui/gui.hpp>
 #include <modules/gui/cocos/components/ToggleComponent.hpp>
 
+#include <cctype>
 #include <initializer_list>
 #include <sstream>
 #include <string_view>
@@ -63,7 +64,21 @@ namespace eclipse::ai {
         return actualIt != settingActualNames.end() ? actualIt->second : id;
     }
 
+    static bool containsAny(std::string_view text, std::initializer_list<std::string_view> phrases) {
+        for (auto phrase : phrases) {
+            if (!phrase.empty() && text.find(phrase) != std::string_view::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     geode::Result<> Chatbot::loadConfig(asp::fs::PathView path) {
+        m_configLoaded = false;
+        m_actionRegistry.clear();
+        m_settingNameMap.clear();
+        m_settingActualNames.clear();
+
         GEODE_UNWRAP_INTO(auto json, geode::utils::file::readJson(path));
 
         m_mathQueryIntent = Intent::INVALID;
@@ -326,6 +341,7 @@ namespace eclipse::ai {
         }
 
         this->setupActions();
+        m_configLoaded = true;
 
         return geode::Ok();
     }
@@ -376,36 +392,179 @@ namespace eclipse::ai {
         return queryLike && stateTerm;
     }
 
+    std::string Chatbot::processFreeChat(std::string const& input, std::string const& normalized) const {
+        if (m_russianMode) {
+            if (containsAny(normalized, {"привет", "здравствуй", "доброе утро", "добрый день", "добрый вечер", "хай"})) {
+                return "Привет! Рад снова поболтать. Что сегодня обсудим?";
+            }
+            if (containsAny(normalized, {"как дела", "как ты", "как настроение", "ты в порядке"})) {
+                return "У меня всё нормально: Clipsy запущен и готов работать. А у тебя как дела?";
+            }
+            if (containsAny(normalized, {"кто ты", "как тебя зовут", "расскажи о себе", "что ты такое"})) {
+                return "Я Clipsy — встроенный помощник Eclipse. Могу общаться в пределах локального сценария и выполнять команды меню и настроек.";
+            }
+            if (containsAny(normalized, {"что умеешь", "что ты умеешь", "помоги", "какие команды", "что можешь"})) {
+                if (m_configLoaded) {
+                    return "Можем просто поговорить. Ещё я умею открывать и закрывать меню Eclipse, включать и выключать распознанные настройки, проверять их состояние и считать примеры. Например: «открой меню», «включи спидхак», «проверь ноклип».";
+                }
+                return "Можем поговорить. Я также могу открыть или закрыть меню Eclipse. Команды включения функций появятся после загрузки списка настроек.";
+            }
+            if (containsAny(normalized, {"спасибо", "благодарю", "спс"})) {
+                return "Пожалуйста! Пиши, когда понадобится помощь.";
+            }
+            if (containsAny(normalized, {"пока", "до встречи", "увидимся", "до свидания"})) {
+                return "До встречи! Я останусь доступен в Clipsy.";
+            }
+            if (containsAny(normalized, {"поболтаем", "давай поговорим", "поговорим", "о чём поговорить", "о чем поговорить"})) {
+                return "Давай. Можем поговорить про Geometry Dash, моды, программирование или любую другую тему. С чего начнём?";
+            }
+            if (containsAny(normalized, {"мне скучно", "скучно", "нечего делать"})) {
+                return "Тогда давай найдём тему. Хочешь обсудить Geometry Dash, идеи для модов или разработку своей игры?";
+            }
+            if (containsAny(normalized, {"анекдот", "шутку", "рассмеши"})) {
+                return "Почему куб в Geometry Dash не опаздывает? Потому что всегда движется по расписанию уровня.";
+            }
+            if (containsAny(normalized, {"помнишь", "что я говорил", "о чём мы говорили", "о чем мы говорили"})) {
+                if (!m_lastUserMessage.empty()) {
+                    return fmt::format("Последнее сообщение от тебя было: «{}».", m_lastUserMessage);
+                }
+                return "Пока мы ещё ничего не успели обсудить в этой сессии.";
+            }
+            if (containsAny(normalized, {"почему", "расскажи подробнее", "продолжай", "и что дальше", "а дальше"})) {
+                if (!m_lastAssistantMessage.empty()) {
+                    return fmt::format("Могу продолжить тему. Уточни, какую часть моего ответа «{}» разобрать подробнее.", m_lastAssistantMessage);
+                }
+                return "Уточни, к чему относится вопрос, и я постараюсь ответить.";
+            }
+            if (containsAny(normalized, {"geometry dash", "геометрия даш", "геометри даш", "уровень geometry", "демон"})) {
+                return "Geometry Dash — одна из тем, с которыми я связан через Eclipse. Могу помочь с функциями мода, настройками или идеями для уровня.";
+            }
+            if (containsAny(normalized, {"код", "программирован", "с++", "c++", "javascript", "разработка", "мод"})) {
+                return "Можем обсудить разработку. Я могу помочь разобрать идею, код или ошибку, но для точного исправления лучше прислать исходный файл или лог.";
+            }
+            auto shortReply = normalized;
+            std::erase_if(shortReply, [](unsigned char c) {
+                return c < 0x80 && std::ispunct(c);
+            });
+            if ((shortReply == "да" || shortReply == "ага" || shortReply == "ок" ||
+                shortReply == "ладно" || shortReply == "нет" || shortReply == "неа") &&
+                !m_lastUserMessage.empty()) {
+                return "Понял. Это ответ на предыдущую тему? Напиши пару слов, чтобы я правильно продолжил.";
+            }
+
+            return fmt::format(
+                "Я прочитал: «{}». Пока я работаю без генеративной онлайн-модели, поэтому не могу отвечать на любую тему так же свободно, как ChatGPT. Но могу поддержать простой разговор и выполнять команды Eclipse.",
+                input
+            );
+        }
+
+        if (containsAny(normalized, {"hello", "hi", "hey", "good morning", "good evening"})) {
+            return "Hey! I'm Clipsy. What would you like to talk about?";
+        }
+        if (containsAny(normalized, {"how are you", "how are things", "how is it going"})) {
+            return "I'm running normally and ready to help. How are you doing?";
+        }
+        if (containsAny(normalized, {"who are you", "your name", "tell me about yourself"})) {
+            return "I'm Clipsy, the assistant built into Eclipse. I can handle supported menu commands and have a limited local conversation.";
+        }
+        if (containsAny(normalized, {"what can you do", "help", "commands"})) {
+            return "I can open or close the Eclipse menu, toggle supported settings, check their state and calculate expressions. I can also handle basic conversation.";
+        }
+        if (containsAny(normalized, {"thank you", "thanks"})) {
+            return "You're welcome!";
+        }
+        if (containsAny(normalized, {"bye", "goodbye", "see you"})) {
+            return "See you later!";
+        }
+        if (containsAny(normalized, {"tell me a joke", "make me laugh"})) {
+            return "Why did the Geometry Dash cube cross the level? It was following the path of least resistance.";
+        }
+        if (containsAny(normalized, {"remember", "what did i say"}) && !m_lastUserMessage.empty()) {
+            return fmt::format("Your previous message was: \"{}\".", m_lastUserMessage);
+        }
+
+        return fmt::format(
+            "I read: \"{}\". This build is using a local dialogue system rather than a generative online model, so my open-ended answers are limited. I can still help with Eclipse menu commands and supported settings.",
+            input
+        );
+    }
+
     std::string Chatbot::process(std::string const& input) {
         m_russianMode = utf8::isCyrillic(input);
         auto normalizedInput = utf8::lowercase(input);
 
-        if (m_russianMode) {
-            if (normalizedInput.find("не включи") != std::string::npos ||
-                normalizedInput.find("не включай") != std::string::npos ||
-                normalizedInput.find("не выключи") != std::string::npos ||
-                normalizedInput.find("не выключай") != std::string::npos ||
-                normalizedInput.find("не отключай") != std::string::npos) {
-                return "Понял. Не буду менять эту настройку.";
+        auto remember = [this, &input](std::string reply) {
+            m_lastUserMessage = input;
+            m_lastAssistantMessage = reply;
+            return reply;
+        };
+
+        if (input.empty()) {
+            return remember(m_russianMode ? "Напиши сообщение, и я отвечу." : "Type a message and I'll reply.");
+        }
+
+        // A negative request must never trigger a menu action.
+        if (containsAny(normalizedInput, {
+            "не открывай меню", "не открывай настройки", "не закрывай меню",
+            "не переключай меню", "don't open menu", "do not open menu",
+            "don't close menu", "do not close menu"
+        })) {
+            return remember(m_russianMode ? "Понял. Не буду менять состояние меню." : "Understood. I won't change the menu state.");
+        }
+
+        auto& engine = gui::Engine::get();
+        bool checkMenuState = containsAny(normalizedInput, {
+            "меню открыто", "меню закрыто", "состояние меню", "menu open", "menu status"
+        });
+        if (checkMenuState) {
+            if (!engine.isInitialized()) {
+                return remember(m_russianMode ? "Меню Eclipse ещё не инициализировано." : "The Eclipse menu is not initialized yet.");
             }
-            if (normalizedInput.find("привет") != std::string::npos ||
-                normalizedInput.find("здравствуй") != std::string::npos ||
-                normalizedInput.find("добрый день") != std::string::npos) {
-                return "Привет! Я Clipsy. Могу помочь с настройками Eclipse и простыми вычислениями.";
+            return remember(m_russianMode
+                ? fmt::format("Меню Eclipse сейчас {}.", engine.isToggled() ? "открыто" : "закрыто")
+                : fmt::format("The Eclipse menu is currently {}.", engine.isToggled() ? "open" : "closed"));
+        }
+
+        bool openMenu = containsAny(normalizedInput, {
+            "открой меню", "открой мне меню", "открыть меню", "покажи меню", "покажи мне меню", "открой настройки",
+            "открыть настройки", "покажи настройки", "open menu", "show menu",
+            "open settings", "show settings"
+        });
+        bool closeMenu = containsAny(normalizedInput, {
+            "закрой меню", "закрыть меню", "скрой меню", "сверни меню",
+            "закрой настройки", "close menu", "hide menu", "close settings"
+        });
+        bool toggleMenu = containsAny(normalizedInput, {"переключи меню", "переключить меню", "toggle menu"});
+
+        if (openMenu || closeMenu || toggleMenu) {
+            if (!engine.isInitialized()) {
+                return remember(m_russianMode ? "Интерфейс Eclipse ещё не готов, поэтому я не могу управлять меню." : "The Eclipse interface is not ready, so I can't control the menu yet.");
             }
-            if (normalizedInput.find("как дела") != std::string::npos) {
-                return "Всё в порядке, я готов помочь с настройками Eclipse.";
+
+            if (toggleMenu) {
+                engine.toggle();
+                return remember(m_russianMode ? "Переключил состояние меню Eclipse." : "Toggled the Eclipse menu.");
             }
-            if (normalizedInput.find("спасибо") != std::string::npos) {
-                return "Пожалуйста! Обращайся, если понадобится помощь.";
+
+            bool shouldOpen = openMenu;
+            if (engine.isToggled() != shouldOpen) {
+                engine.toggle();
             }
-            if (normalizedInput.find("кто ты") != std::string::npos) {
-                return "Я Clipsy — встроенный помощник Eclipse.";
-            }
-            if (normalizedInput.find("что умеешь") != std::string::npos ||
-                normalizedInput.find("что ты умеешь") != std::string::npos) {
-                return "Я могу вычислять простые примеры, включать и выключать известные настройки Eclipse, а также сообщать их состояние.";
-            }
+            return remember(m_russianMode
+                ? (shouldOpen ? "Открыл меню Eclipse." : "Закрыл меню Eclipse.")
+                : (shouldOpen ? "Opened the Eclipse menu." : "Closed the Eclipse menu."));
+        }
+
+        if (m_russianMode && containsAny(normalizedInput, {
+            "не включи", "не включай", "не выключи", "не выключай", "не отключай"
+        })) {
+            return remember("Понял. Не буду менять эту настройку.");
+        }
+
+        // The download of chatbot.json is asynchronous. Keep Clipsy usable while
+        // the first request is still in flight, then retry loading on later input.
+        if (!m_configLoaded) {
+            return remember(this->processFreeChat(input, normalizedInput));
         }
 
         auto entities = m_entityExtractor.extract(input);
@@ -509,25 +668,19 @@ namespace eclipse::ai {
         m_emotionModel.decay(m_emotionDecay);
         m_fatigueTracker.decay();
 
-        if (reply.empty()) {
-            reply = m_templateEngine.generate(Intent::INVALID, emotion, fatigueLevel);
-        }
-
-        if (m_russianMode && !usedAction) {
+        if (!usedAction && fillResult.status != SlotFillStatus::AWAITING_SLOT) {
             if (usedCombo) {
-                reply = "Я распознал несколько команд, но пока не умею объединять их в одном сообщении на русском.";
-            } else if (fillResult.status == SlotFillStatus::AWAITING_SLOT) {
-                // The prompt was localized above.
-            } else if (m_complaintIntent && intent == m_complaintIntent) {
-                reply = "Понял. Опиши, что именно не работает, и я попробую помочь.";
-            } else if (m_mathQueryIntent && intent == m_mathQueryIntent) {
-                reply = "Напиши пример, например: 12 * (4 + 2).";
+                reply = m_russianMode
+                    ? "Я распознал несколько команд. Пока выполняй команды по одной."
+                    : "I recognized multiple commands. For now, please send one command at a time.";
             } else {
-                reply = "Я пока не умею вести свободный диалог, но понимаю основные команды на русском. Можешь попросить меня включить или выключить настройку Eclipse либо вычислить пример.";
+                reply = this->processFreeChat(input, normalizedInput);
             }
+        } else if (reply.empty()) {
+            reply = this->processFreeChat(input, normalizedInput);
         }
 
-        return reply;
+        return remember(std::move(reply));
     }
 
     void Chatbot::setupActions() {
