@@ -73,6 +73,10 @@ namespace eclipse::ai {
         });
 
         m_input->setAnchorPoint({0.f, 0.f});
+        // ScrollLayer is positioned from the popup's bottom-left corner.
+        // Its default centered anchor shifted the chat content left, outside
+        // the popup, on high-DPI/mobile layouts.
+        m_chatHistory->setAnchorPoint({0.f, 0.f});
         m_scrollbar->setAnchorPoint({1.f, 1.f});
 
         m_thinkingIndicator = ThinkingIndicator::create();
