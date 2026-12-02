@@ -16,6 +16,8 @@ namespace eclipse::ai {
         bool init() override;
         void submitMessage(geode::ZStringView text);
         void generateResponse(std::string prompt);
+        void addBubble(MessageBubble* bubble, bool isMine);
+        void scrollToBottom();
 
         void lockUI();
         void unlockUI();
