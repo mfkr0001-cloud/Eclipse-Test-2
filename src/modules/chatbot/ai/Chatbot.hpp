@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <Geode/Result.hpp>
 
 #include "Context.hpp"
@@ -19,11 +20,13 @@ namespace eclipse::ai {
 
         geode::Result<> loadConfig(asp::fs::PathView path);
         std::string process(std::string const& input);
+        [[nodiscard]] bool isConfigured() const { return m_configLoaded; }
 
         void setupActions();
 
     private:
         [[nodiscard]] Intent resolveIntent(Intent intent, std::span<Entity const> entities) const;
+        [[nodiscard]] std::string processFreeChat(std::string const& input, std::string const& normalized) const;
 
     private:
         IntentRegistry m_intentRegistry;
@@ -52,5 +55,8 @@ namespace eclipse::ai {
         Intent m_checkSettingStateIntent = Intent::INVALID;
         Intent m_complaintIntent = Intent::INVALID;
         bool m_russianMode = false;
+        bool m_configLoaded = false;
+        std::string m_lastUserMessage;
+        std::string m_lastAssistantMessage;
     };
 }
