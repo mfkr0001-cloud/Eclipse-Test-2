@@ -43,7 +43,8 @@
 			"resources/Licenses/*.txt",
 			"resources/Themes/*.json",
 			"resources/translations/*.json",
-			"resources/BitmapFonts/font_default*"
+			"resources/BitmapFonts/font_default*",
+			"resources/BitmapFonts/clipsyFont*"
 		],
 		"sprites": [
 			"resources/ECLIPSE-android.png"
