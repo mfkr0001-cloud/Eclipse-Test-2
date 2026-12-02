@@ -1,4 +1,5 @@
 #include "Entities.hpp"
+#include "Utf8.hpp"
 
 #include <Geode/utils/general.hpp>
 
@@ -177,7 +178,9 @@ namespace eclipse::ai {
         for (size_t i = 1; i <= s1.size(); ++i) {
             curr[0] = i;
             for (size_t j = 1; j <= s2.size(); ++j) {
-                size_t cost = (std::tolower(s1[i - 1]) == std::tolower(s2[j - 1])) ? 0 : 1;
+                auto left = static_cast<unsigned char>(s1[i - 1]);
+                auto right = static_cast<unsigned char>(s2[j - 1]);
+                size_t cost = (left == right) ? 0 : 1;
                 curr[j] = std::min({ prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost });
             }
             std::swap(prev, curr);
@@ -187,9 +190,11 @@ namespace eclipse::ai {
     }
 
     float EntityExtractor::fuzzyScore(std::string_view haystack, std::string_view needle) {
-        size_t maxLen = std::max(haystack.size(), needle.size());
+        auto normalizedHaystack = utf8::lowercase(haystack);
+        auto normalizedNeedle = utf8::lowercase(needle);
+        size_t maxLen = std::max(normalizedHaystack.size(), normalizedNeedle.size());
         if (maxLen == 0) return 1.0f;
-        size_t dist = levenshtein(haystack, needle);
+        size_t dist = levenshtein(normalizedHaystack, normalizedNeedle);
         return 1.0f - static_cast<float>(dist) / maxLen;
     }
 
@@ -275,10 +280,25 @@ namespace eclipse::ai {
 
         std::vector<std::string> tokens;
         {
-            std::istringstream iss(input);
+            auto normalizedInput = utf8::lowercase(input);
+            std::istringstream iss(normalizedInput);
             std::string token;
             while (iss >> token) {
-                tokens.push_back(std::move(token));
+                // Ignore punctuation surrounding a setting name, e.g.
+                // "спидхак?" or "(ноклип)". Keep UTF-8 bytes intact.
+                while (!token.empty() &&
+                    static_cast<unsigned char>(token.front()) < 0x80 &&
+                    std::ispunct(static_cast<unsigned char>(token.front()))) {
+                    token.erase(token.begin());
+                }
+                while (!token.empty() &&
+                    static_cast<unsigned char>(token.back()) < 0x80 &&
+                    std::ispunct(static_cast<unsigned char>(token.back()))) {
+                    token.pop_back();
+                }
+                if (!token.empty()) {
+                    tokens.push_back(std::move(token));
+                }
             }
         }
 
