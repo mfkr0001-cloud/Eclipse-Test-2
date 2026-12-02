@@ -894,13 +894,14 @@ namespace eclipse::gui::imgui {
         auto arrowSize = ImVec2(availWidth * 0.18f, 0);
         ImGui::SameLine(availWidth - (arrowSize.x / 2.f), 0);
         ImGui::SetNextItemWidth(arrowSize.x);
-        bool openPopup = touchPressed(ImGui::ArrowButton(fmt::format("##open_{}", label).c_str(), ImGuiDir_Right));
+        bool openPopup = touchActivated(ImGui::ArrowButton(fmt::format("##open_{}", label).c_str(), ImGuiDir_Right));
         ImGui::PopItemWidth();
 
         std::string popupName = popupId.empty() ? fmt::format("##{}", label) : popupId;
         if (openPopup)
             ImGui::OpenPopup(popupName.c_str());
 
+        ImGui::SetNextWindowFocus();
         ImGui::SetNextWindowSizeConstraints(ImVec2(240 * tm->getGlobalScale(), 0), ImVec2(FLT_MAX, FLT_MAX));
         if (ImGui::BeginPopup(popupName.c_str()/*, ImGuiWindowFlags_NoMove */)) {
             callback();
