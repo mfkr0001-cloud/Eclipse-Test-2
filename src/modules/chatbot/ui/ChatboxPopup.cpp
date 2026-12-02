@@ -40,7 +40,7 @@ namespace eclipse::ai {
 
         this->setID("chatbox-popup"_spr);
 
-        m_input = TextInput::create(150.f, "Type a message...", "chatFont.fnt");
+        m_input = TextInput::create(150.f, "Type a message...", "clipsyFont.fnt"_spr);
         if (!m_input) return false;
 
         m_chatHistory = ScrollLayer::create({170.f, 205.f});
@@ -73,10 +73,6 @@ namespace eclipse::ai {
         });
 
         m_input->setAnchorPoint({0.f, 0.f});
-        // ScrollLayer is positioned from the popup's bottom-left corner.
-        // Its default centered anchor shifted the chat content left, outside
-        // the popup, on high-DPI/mobile layouts.
-        m_chatHistory->setAnchorPoint({0.f, 0.f});
         m_scrollbar->setAnchorPoint({1.f, 1.f});
 
         m_thinkingIndicator = ThinkingIndicator::create();
