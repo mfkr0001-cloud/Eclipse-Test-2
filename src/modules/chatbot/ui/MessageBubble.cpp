@@ -36,7 +36,7 @@ namespace eclipse::ai {
             ? ccc4(0, 105, 46, 255)
             : ccc4(41, 55, 149, 255);
 
-        m_label = gui::cocos::EmojiLabel::create(text, "chatFont.fnt");
+        m_label = gui::cocos::EmojiLabel::create(text, "clipsyFont.fnt"_spr);
         if (!m_label) return false;
 
         m_label->setWrapWidth(150.f);
@@ -74,7 +74,14 @@ namespace eclipse::ai {
         m_nextCharTime -= dt;
         while (m_nextCharTime <= 0.f && m_currentChar < m_text.length()) {
             m_nextCharTime += random::generate(0.02f, 0.05f);
-            m_currentChar++;
+
+            // Advance by one UTF-8 code point, not one byte. Cyrillic
+            // characters use multiple bytes and must not be drawn partially.
+            ++m_currentChar;
+            while (m_currentChar < m_text.length() &&
+                (static_cast<unsigned char>(m_text[m_currentChar]) & 0xC0) == 0x80) {
+                ++m_currentChar;
+            }
         }
 
         if (prevChar != m_currentChar) {
