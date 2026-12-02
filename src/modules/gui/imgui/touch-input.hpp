@@ -14,12 +14,12 @@ inline bool touchPressed(bool normalPressed) {
     return normalPressed;
 }
 
-// Arrow controls open secondary settings popups. Activate them on touch-down
-// instead of waiting for ImGui's mouse-release result, which can be lost when
-// Android changes the Cocos touch owner during the same gesture.
+// Arrow controls open secondary settings popups. Use the same touch-down
+// hit test as the other ImGui buttons; IsItemActivated() is not reliable for
+// ArrowButton in the Android touch-input path.
 inline bool touchActivated(bool normalPressed) {
     if (ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen) {
-        return ImGui::IsItemActivated();
+        return ImGui::IsItemClicked(ImGuiMouseButton_Left);
     }
     return normalPressed;
 }
