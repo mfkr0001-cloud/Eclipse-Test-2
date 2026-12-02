@@ -904,6 +904,9 @@ namespace eclipse::gui::imgui {
         ImGui::SetNextWindowFocus();
         ImGui::SetNextWindowSizeConstraints(ImVec2(240 * tm->getGlobalScale(), 0), ImVec2(FLT_MAX, FLT_MAX));
         if (ImGui::BeginPopup(popupName.c_str()/*, ImGuiWindowFlags_NoMove */)) {
+            // The parent menu may continue drawing other windows after this popup.
+            // Focus the popup itself so it stays above the rest of the Eclipse UI.
+            ImGui::SetWindowFocus();
             callback();
             ImGui::EndPopup();
         }
