@@ -15,22 +15,38 @@ namespace eclipse::ai {
 
     void ChatboxPopup::addMessage(ZStringView text, bool isMine) {
         auto bubble = MessageBubble::create(text, isMine);
+        if (!bubble) return;
+        this->addBubble(bubble, isMine);
+    }
+
+    void ChatboxPopup::addBubble(MessageBubble* bubble, bool isMine) {
+        if (!bubble || !m_chatHistory) return;
+
+        auto row = CCNode::create();
+        if (!row) return;
+
+        // Every message gets a full-width row. This keeps assistant bubbles on
+        // the left and user bubbles on the right without changing vertical order.
+        auto rowWidth = m_chatHistory->getContentSize().width;
+        auto bubbleSize = bubble->getContentSize();
+        row->setContentSize({rowWidth, bubbleSize.height});
+
+        bubble->setAnchorPoint(isMine ? CCPoint{1.f, 0.f} : CCPoint{0.f, 0.f});
+        bubble->setPosition(isMine
+            ? CCPoint{rowWidth - 4.f, 0.f}
+            : CCPoint{4.f, 0.f});
+        row->addChild(bubble);
+
         m_messages.push_back(bubble);
+        m_chatHistory->m_contentLayer->addChild(row);
+        this->scrollToBottom();
+    }
 
-        // wrap "mine" messages in a container to align them to the right
-        CCNode* node = bubble;
-        if (isMine) {
-            auto container = CCNode::create();
-            container->addChild(bubble);
-            container->setContentHeight(bubble->getContentHeight());
-            container->setContentWidth(170.f);
-            bubble->setAnchorPoint({1.f, 0.f});
-            bubble->setPositionX(170.f);
-            node = container;
-        }
-
-        m_chatHistory->m_contentLayer->addChild(node);
+    void ChatboxPopup::scrollToBottom() {
+        if (!m_chatHistory || !m_chatHistory->m_contentLayer) return;
         m_chatHistory->m_contentLayer->updateLayout();
+        // The ScrollLayer uses y = 0 for its bottom-most position.
+        m_chatHistory->m_contentLayer->setPositionY(0.f);
     }
 
     bool ChatboxPopup::init() {
@@ -40,7 +56,7 @@ namespace eclipse::ai {
 
         this->setID("chatbox-popup"_spr);
 
-        m_input = TextInput::create(150.f, "Type a message...", "clipsyFont.fnt"_spr);
+        m_input = TextInput::create(150.f, "Напиши сообщение...", "clipsyFont.fnt"_spr);
         if (!m_input) return false;
 
         m_chatHistory = ScrollLayer::create({170.f, 205.f});
@@ -64,6 +80,8 @@ namespace eclipse::ai {
         });
         if (!m_sendButton) return false;
 
+        // Text allows regular punctuation and UTF-8 input; the custom font
+        // provides the Cyrillic glyphs used by the chat.
         m_input->setCommonFilter(CommonFilter::Text);
         this->addEventListener(KeyboardInputEvent(KEY_Enter), [this](KeyboardInputData& event) {
             if (event.action == KeyboardInputData::Action::Release && m_input->isFocused()) {
@@ -82,7 +100,7 @@ namespace eclipse::ai {
 
         m_chatHistory->m_contentLayer->setLayout(
             SimpleAxisLayout::create(Axis::Column)
-                ->setGap(5.f)
+                ->setGap(6.f)
                 ->ignoreInvisibleChildren(false)
                 ->setMainAxisAlignment(MainAxisAlignment::End)
                 ->setMainAxisScaling(AxisScaling::Grow)
@@ -95,16 +113,22 @@ namespace eclipse::ai {
         m_sendButton->setID("send-button");
         m_thinkingIndicator->setID("thinking-indicator");
 
-        m_mainLayer->addChildAtPosition(m_input, Anchor::BottomLeft, { 10.f, 10.f });
-        m_mainLayer->addChildAtPosition(m_chatHistory, Anchor::BottomLeft, { 10.f, 45.f });
-        m_mainLayer->addChildAtPosition(m_scrollbar, Anchor::TopRight, { -8.f, -10.f });
-        m_mainLayer->addChildAtPosition(m_sendButton, Anchor::BottomRight, { -22.5f, 25.f });
+        m_mainLayer->addChildAtPosition(m_input, Anchor::BottomLeft, {10.f, 10.f});
+        m_mainLayer->addChildAtPosition(m_chatHistory, Anchor::BottomLeft, {10.f, 45.f});
+        m_mainLayer->addChildAtPosition(m_scrollbar, Anchor::TopRight, {-8.f, -10.f});
+        m_mainLayer->addChildAtPosition(m_sendButton, Anchor::BottomRight, {-22.5f, 25.f});
 
-        auto res = m_chatbot.loadConfig(Mod::get()->getSaveDir() / "chatbot.json");
-        if (!res) {
-            log::error("Failed to load chatbot config: {}", res.unwrapErr());
-            return false;
+        // chatbot.json is downloaded asynchronously by updater.cpp. Do not
+        // prevent the popup from opening while the first download is pending.
+        auto configResult = m_chatbot.loadConfig(Mod::get()->getSaveDir() / "chatbot.json");
+        if (!configResult) {
+            log::warn("Clipsy config is not ready; using local conversation mode: {}", configResult.unwrapErr());
         }
+
+        this->addMessage(
+            "Привет! Я Clipsy. Можешь просто написать мне или попросить управлять меню Eclipse.",
+            false
+        );
 
         return true;
     }
@@ -112,16 +136,24 @@ namespace eclipse::ai {
     void ChatboxPopup::submitMessage(ZStringView text) {
         if (m_isGenerating || text.empty()) return;
 
-        this->addMessage(text, true);
+        // Retry after the asynchronous configuration download has had time to finish.
+        if (!m_chatbot.isConfigured()) {
+            auto configResult = m_chatbot.loadConfig(Mod::get()->getSaveDir() / "chatbot.json");
+            if (!configResult) {
+                log::debug("Clipsy is still using local conversation mode: {}", configResult.unwrapErr());
+            }
+        }
+
+        auto message = std::string(text);
+        this->addMessage(message, true);
 
         this->lockUI();
         m_thinkingIndicator->setEnabled(true);
-        m_chatHistory->m_contentLayer->updateLayout();
-        m_chatHistory->m_contentLayer->setPositionY(0.f); // scroll to bottom
+        this->scrollToBottom();
 
         this->runAction(CCSequence::create(
-            CCDelayTime::create(random::generate(1.f, 2.f)),
-            CallFuncExt::create([this, msg = std::string(text)] mutable {
+            CCDelayTime::create(random::generate(0.25f, 0.45f)),
+            CallFuncExt::create([this, msg = std::move(message)]() mutable {
                 m_thinkingIndicator->setEnabled(false);
                 this->generateResponse(std::move(msg));
             }),
@@ -133,14 +165,17 @@ namespace eclipse::ai {
 
     void ChatboxPopup::generateResponse(std::string prompt) {
         auto reply = m_chatbot.process(prompt);
-
         auto bubble = MessageBubble::createAnimated(std::move(reply), false, [this] {
+            this->scrollToBottom();
             this->unlockUI();
         });
 
-        m_messages.push_back(bubble);
-        m_chatHistory->m_contentLayer->addChild(bubble);
-        m_chatHistory->m_contentLayer->updateLayout();
+        if (!bubble) {
+            this->unlockUI();
+            return;
+        }
+
+        this->addBubble(bubble, false);
     }
 
     void ChatboxPopup::lockUI() {
