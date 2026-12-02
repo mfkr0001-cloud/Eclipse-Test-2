@@ -63,6 +63,8 @@ namespace eclipse::gui::cocos {
     void CocosRenderer::showPopup(eclipse::Popup&& popup) {
         auto modal = ModalPopup::create(std::move(popup));
         modal->show();
+        if (auto scene = utils::get<cocos2d::CCScene>())
+            modal->setZOrder(scene->getHighestChildZ() + 1);
         m_extraPopups.push_back(modal);
     }
 
