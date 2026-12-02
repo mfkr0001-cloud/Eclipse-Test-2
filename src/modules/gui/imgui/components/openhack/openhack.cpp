@@ -70,6 +70,8 @@ namespace eclipse::gui::imgui::themes {
         ImGui::SetNextWindowFocus();
         ImGui::SetNextWindowSizeConstraints(ImVec2(240 * tm->getGlobalScale(), 0), ImVec2(FLT_MAX, FLT_MAX));
         if (ImGui::BeginPopup(popupName.c_str()/*, ImGuiWindowFlags_NoMove */)) {
+            // Keep this settings popup above the other menu windows.
+            ImGui::SetWindowFocus();
             callback();
             ImGui::EndPopup();
         }
