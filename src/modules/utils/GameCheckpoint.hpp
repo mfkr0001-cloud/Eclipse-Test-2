@@ -42,7 +42,7 @@ namespace eclipse::utils {
             #ifndef GEODE_IS_ANDROID
             playLayer->m_gameState.m_gameObjectPhysics.clear();
             for (auto const& [id, snapshot] : m_gameObjectPhysics) {
-                auto& physics = playLayer->m_gameState.getGameObjectPhysics(snapshot.first);
+                auto& physics = playLayer->m_gameState.m_gameObjectPhysics[id];
                 physics.m_gameObject = snapshot.first;
                 physics.m_unkInt1 = snapshot.second;
             }
