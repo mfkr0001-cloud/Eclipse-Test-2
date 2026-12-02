@@ -361,7 +361,6 @@ namespace eclipse::hacks::Shortcuts {
                     auto popup = ai::ChatboxPopup::create();
                     if (!popup) return;
                     popup->show();
-                    // Put Clipsy above Eclipse's ImGui layer and other scene children.
                     popup->setZOrder(scene->getHighestChildZ() + 1);
                 }
             })->handleKeybinds();
