@@ -51,5 +51,6 @@ namespace eclipse::ai {
         Intent m_disableSettingIntent = Intent::INVALID;
         Intent m_checkSettingStateIntent = Intent::INVALID;
         Intent m_complaintIntent = Intent::INVALID;
+        bool m_russianMode = false;
     };
 }
