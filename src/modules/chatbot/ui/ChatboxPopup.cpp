@@ -64,7 +64,7 @@ namespace eclipse::ai {
         });
         if (!m_sendButton) return false;
 
-        m_input->setCommonFilter(CommonFilter::Any);
+        m_input->setCommonFilter(CommonFilter::Text);
         this->addEventListener(KeyboardInputEvent(KEY_Enter), [this](KeyboardInputData& event) {
             if (event.action == KeyboardInputData::Action::Release && m_input->isFocused()) {
                 this->submitMessage(m_input->getString());
