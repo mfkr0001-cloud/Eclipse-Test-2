@@ -1,0 +1,86 @@
+name: Build Eclipse
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - "**"
+
+jobs:
+  build-windows-android:
+    name: ${{ matrix.config.name }}
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Windows
+            os: windows-latest
+            target: Win64
+          - name: Android32
+            os: ubuntu-latest
+            target: Android32
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Build Eclipse
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          combine: true
+          target: ${{ matrix.config.target }}
+          build-config: RelWithDebInfo
+          export-symbols: true
+          export-pdb: true
+
+  build-macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Build Eclipse
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          combine: true
+          target: MacOS
+          build-config: RelWithDebInfo
+          export-symbols: true
+          export-pdb: true
+
+  build-ios:
+    name: iOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Build Eclipse
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          combine: true
+          target: iOS
+          build-config: RelWithDebInfo
+          export-symbols: true
+          export-pdb: true
+
+  package:
+    name: Package builds
+    runs-on: ubuntu-latest
+    needs:
+      - build-windows-android
+      - build-macos
+      - build-ios
+    steps:
+      - name: Combine builds
+        uses: geode-sdk/build-geode-mod/combine@main
+        id: build
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: Build Output
+          path: ${{ steps.build.outputs.build-output }}
