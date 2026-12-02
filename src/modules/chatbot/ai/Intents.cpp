@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <sstream>
 
 #include "Stemmer.hpp"
+#include "Utf8.hpp"
 
 namespace eclipse::ai {
     PhraseMatcher::PhraseMatcher(size_t windowSize) : m_windowSize(windowSize) {}
@@ -38,7 +40,8 @@ namespace eclipse::ai {
             {
                 "not", "never", "no", "dont", "wont", "cant", "isnt", "arent",
                 "without", "hardli", "bare", "neither", "nor", "nope", "noth",
-                "denot", "refus", "stop", "lack"
+                "denot", "refus", "stop", "lack",
+                "не", "нет", "никогда", "нельзя", "без", "неа"
             }
         );
 
@@ -66,6 +69,8 @@ namespace eclipse::ai {
                 {"bit", 0.6f}, {"rather", 0.7f}, {"fairli", 0.7f},
                 {"mildli", 0.5f}, {"mayb", 0.6f}, {"perhap", 0.6f},
                 {"half", 0.5f}, {"partial", 0.6f},
+                {"очень", 1.6f}, {"сильно", 1.5f}, {"чрезвычайно", 1.7f},
+                {"немного", 0.6f}, {"слегка", 0.5f}, {"чуть", 0.6f},
             }
         );
 
@@ -112,14 +117,28 @@ namespace eclipse::ai {
 
     std::vector<std::string> IntentEngine::tokenize(std::string_view input) {
         std::vector<std::string> stems;
-        std::istringstream ss{std::string(input)};
+        auto normalized = utf8::lowercase(input);
+        std::istringstream stream(normalized);
         std::string token;
-        while (ss >> token) {
-            std::erase_if(token, [](unsigned char c) { return !std::isalpha(c); });
+
+        while (stream >> token) {
+            // Keep the original English tokenization behavior: discard ASCII
+            // punctuation inside each whitespace-delimited word. UTF-8 bytes
+            // are retained for Russian/Ukrainian matching.
+            std::erase_if(token, [](unsigned char c) {
+                return c < 0x80 && !std::isalpha(c);
+            });
             if (token.empty()) continue;
-            std::ranges::transform(token, token.begin(), ::tolower);
-            stems.push_back(PorterStemmer::stem(std::move(token)));
+
+            // Porter stemming is English-only. Keep UTF-8 words intact so
+            // Russian/Ukrainian keywords can be matched byte-for-byte.
+            if (utf8::isAscii(token)) {
+                stems.push_back(PorterStemmer::stem(std::move(token)));
+            } else {
+                stems.push_back(std::move(token));
+            }
         }
+
         return stems;
     }
 
