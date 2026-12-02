@@ -45,8 +45,7 @@ namespace eclipse::ai {
     void ChatboxPopup::scrollToBottom() {
         if (!m_chatHistory || !m_chatHistory->m_contentLayer) return;
         m_chatHistory->m_contentLayer->updateLayout();
-        // Keep the newest messages visible when the history is taller than the viewport.
-        // Short histories are centered by the layout below.
+        // The ScrollLayer uses y = 0 for its bottom-most position.
         m_chatHistory->m_contentLayer->setPositionY(0.f);
     }
 
@@ -103,8 +102,8 @@ namespace eclipse::ai {
             SimpleAxisLayout::create(Axis::Column)
                 ->setGap(6.f)
                 ->ignoreInvisibleChildren(false)
-                // Center the message stack while it fits in the chat window.
-                // Grow keeps the full history scrollable once it becomes taller than the window.
+                // Keep short conversations in the vertical center of the chat.
+                // The content layer grows when the history exceeds the viewport.
                 ->setMainAxisAlignment(MainAxisAlignment::Center)
                 ->setMainAxisScaling(AxisScaling::Grow)
                 ->setCrossAxisAlignment(CrossAxisAlignment::Start)
