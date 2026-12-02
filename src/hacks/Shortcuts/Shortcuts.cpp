@@ -26,6 +26,8 @@ namespace eclipse::hacks::Shortcuts {
             #ifndef GEODE_IS_MACOS
             if (auto* options = VideoOptionsLayer::create()) {
                 options->show();
+                if (auto scene = utils::get<cocos2d::CCScene>())
+                    options->setZOrder(scene->getHighestChildZ() + 1);
             }
             #endif
         }
@@ -359,6 +361,8 @@ namespace eclipse::hacks::Shortcuts {
                     auto popup = ai::ChatboxPopup::create();
                     if (!popup) return;
                     popup->show();
+                    // Put Clipsy above Eclipse's ImGui layer and other scene children.
+                    popup->setZOrder(scene->getHighestChildZ() + 1);
                 }
             })->handleKeybinds();
 
