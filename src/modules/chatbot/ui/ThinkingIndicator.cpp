@@ -67,7 +67,7 @@ namespace eclipse::ai {
         this->addChild(dot2);
         this->addChild(dot3);
 
-        auto label = CCLabelBMFont::create("Thinking...", "chatFont.fnt");
+        auto label = CCLabelBMFont::create("Думаю...", "clipsyFont.fnt"_spr);
         if (!label) return false;
 
         label->setAnchorPoint({0.f, 0.5f});
