@@ -54,15 +54,21 @@ namespace eclipse::hacks::Global {
 
         #ifdef GEODE_IS_IOS
             if (geode::Loader::get()->isPatchless()) {
+                #if GEODE_COMP_GD_VERSION == 22081
                 using namespace assembler::arm64;
                 g_expectedTicksPtr = std::bit_cast<TicksType*>(geode::base::get() + g_jitlessSpace);
-                static_assert(GEODE_COMP_GD_VERSION == 22081, "TPS Bypass: JIT-less patch is only supported for GD 2.2081");
                 #define PATCH_ADDR 0x1fe724
                 GEODE_MOD_STATIC_PATCH(PATCH_ADDR, Builder()
                     .adrp(Register::x9, g_jitlessSpace - ((PATCH_ADDR >> 12) << 12))
                     .ldr(FloatRegister::s0, Register::x9, 0x8)
                     .pad_nops(40)
                     .build_array<40>());
+                #else
+                // The JIT-less patch address and instructions are verified only for GD 2.2081.
+                // Do not compile or apply this patch on other GD versions.
+                geode::log::error("TPS Bypass: JIT-less mode is unsupported for this GD version");
+                return forceDisable();
+                #endif
             } else {
                 // we can do normal patches with JIT
         #endif
