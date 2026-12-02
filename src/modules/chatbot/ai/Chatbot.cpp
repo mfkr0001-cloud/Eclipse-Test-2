@@ -1,9 +1,14 @@
 #include "Chatbot.hpp"
+#include "Utf8.hpp"
 
 #include <rift.hpp>
 #include <modules/config/config.hpp>
 #include <modules/gui/gui.hpp>
 #include <modules/gui/cocos/components/ToggleComponent.hpp>
+
+#include <initializer_list>
+#include <sstream>
+#include <string_view>
 
 namespace eclipse::ai {
     Chatbot::Chatbot() : m_slotFiller(m_slotRegistry) {}
@@ -40,8 +45,32 @@ namespace eclipse::ai {
         return mapIt->second;
     }
 
+    static std::string resolveSettingDisplayName(
+        std::string const& id,
+        geode::utils::StringMap<std::string> const& settingActualNames,
+        geode::utils::StringMap<std::string> const& settingNameMap,
+        bool russian
+    ) {
+        if (russian) {
+            for (auto const& [alias, mappedID] : settingNameMap) {
+                if (mappedID == id && utf8::isCyrillic(alias)) {
+                    return alias;
+                }
+            }
+        }
+
+        auto actualIt = settingActualNames.find(id);
+        return actualIt != settingActualNames.end() ? actualIt->second : id;
+    }
+
     geode::Result<> Chatbot::loadConfig(asp::fs::PathView path) {
         GEODE_UNWRAP_INTO(auto json, geode::utils::file::readJson(path));
+
+        m_mathQueryIntent = Intent::INVALID;
+        m_enableSettingIntent = Intent::INVALID;
+        m_disableSettingIntent = Intent::INVALID;
+        m_checkSettingStateIntent = Intent::INVALID;
+        m_complaintIntent = Intent::INVALID;
 
         // == Bot == //
         if (!json["bot"].isNull()) {
@@ -84,6 +113,42 @@ namespace eclipse::ai {
             else if (name == "CHECK_SETTING_STATE") m_checkSettingStateIntent = intentID;
             else if (name == "COMPLAINT") m_complaintIntent = intentID;
         }
+
+        // Add a small built-in Russian vocabulary. The remote config remains
+        // responsible for the original English behavior, while these phrases
+        // make the core actions usable without a separately translated config.
+        auto addRussianKeywords = [this](Intent intent, std::initializer_list<std::string_view> phrases, float weight = 1.25f) {
+            if (!intent) return;
+            for (auto phrase : phrases) {
+                std::vector<std::string> tokens;
+                std::istringstream stream{std::string(phrase)};
+                std::string token;
+                while (stream >> token) tokens.push_back(utf8::lowercase(token));
+                if (!tokens.empty()) {
+                    m_intentEngine.addKeyword(intent, KeywordEntry::phraseOf(std::move(tokens), weight));
+                }
+            }
+        };
+
+        addRussianKeywords(m_mathQueryIntent, {
+            "посчитай", "вычисли", "реши пример", "сколько будет", "чему равно"
+        });
+        addRussianKeywords(m_enableSettingIntent, {
+            "включи", "включить", "включай", "активируй", "запусти", "вруби", "сделай активным"
+        });
+        addRussianKeywords(m_disableSettingIntent, {
+            "выключи", "выключить", "выключай", "отключи", "деактивируй", "останови", "выруби"
+        });
+        addRussianKeywords(m_checkSettingStateIntent, {
+            "включен ли", "включена ли", "включено ли", "включён ли",
+            "выключен ли", "выключена ли", "выключено ли", "работает ли", "активен ли",
+            "активна ли", "включен", "включена", "включено", "включён",
+            "выключен", "выключена", "выключено", "выключён",
+            "какое состояние", "проверь состояние", "статус"
+        });
+        addRussianKeywords(m_complaintIntent, {
+            "не работает", "сломалось", "работает неправильно", "есть ошибка", "ошибка"
+        });
 
         // == Slot Schemas == //
         m_slotFiller.reset();
@@ -207,7 +272,11 @@ namespace eclipse::ai {
         }
 
         // == Settings == //
+        m_settingNameMap.clear();
+        m_settingActualNames.clear();
+        m_entityExtractor.setSettings({});
         auto addSettingAlias = [this](std::string alias, std::string id) {
+            alias = utf8::lowercase(alias);
             m_entityExtractor.addSetting(alias);
             m_settingNameMap.insert_or_assign(std::move(alias), std::move(id));
         };
@@ -221,6 +290,7 @@ namespace eclipse::ai {
 
             if (value.isArray()) {
                 GEODE_UNWRAP_INTO(auto aliases, value.as<std::vector<std::string>>());
+                addSettingAlias(name, name);
                 for (auto const& alias : aliases) {
                     addSettingAlias(alias, name);
                 }
@@ -232,35 +302,112 @@ namespace eclipse::ai {
 
         GEODE_UNWRAP_INTO(m_settingActualNames, json["setting_names"].as<geode::utils::StringMap<std::string>>());
 
+        // Common Russian names for settings whose English aliases are known.
+        // Work on a copy because adding aliases mutates the underlying map.
+        std::vector<std::pair<std::string, std::string>> knownAliases;
+        knownAliases.reserve(m_settingNameMap.size());
+        for (auto const& [alias, id] : m_settingNameMap) {
+            knownAliases.emplace_back(alias, id);
+        }
+
+        for (auto const& [alias, id] : knownAliases) {
+            auto normalized = utf8::lowercase(alias);
+            if (normalized.find("speedhack") != std::string::npos || normalized.find("speed hack") != std::string::npos) {
+                addSettingAlias("спидхак", id);
+            } else if (normalized.find("noclip") != std::string::npos || normalized.find("no clip") != std::string::npos) {
+                addSettingAlias("ноклип", id);
+            } else if (normalized.find("jump hack") != std::string::npos || normalized.find("jumphack") != std::string::npos) {
+                addSettingAlias("джампхак", id);
+            } else if (normalized.find("hitbox") != std::string::npos) {
+                addSettingAlias("хитбоксы", id);
+            } else if (normalized.find("practice mode") != std::string::npos) {
+                addSettingAlias("режим практики", id);
+            }
+        }
+
         this->setupActions();
 
         return geode::Ok();
     }
 
     static bool looksLikeStateCheck(std::string_view input) {
-        std::string lower(input);
-        std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-        });
+        auto lower = utf8::lowercase(input);
 
         bool queryLike = lower.find('?') != std::string::npos ||
             lower.rfind("is ", 0) == 0 ||
             lower.rfind("are ", 0) == 0 ||
             lower.find(" status") != std::string::npos ||
             lower.find(" state") != std::string::npos ||
-            lower.find("currently") != std::string::npos;
+            lower.find("currently") != std::string::npos ||
+            lower.find("работает ли") != std::string::npos ||
+            lower.find("активен ли") != std::string::npos ||
+            lower.find("активна ли") != std::string::npos ||
+            lower.find("включен") != std::string::npos ||
+            lower.find("включена") != std::string::npos ||
+            lower.find("включено") != std::string::npos ||
+            lower.find("включён") != std::string::npos ||
+            lower.find("выключен") != std::string::npos ||
+            lower.find("выключена") != std::string::npos ||
+            lower.find("выключено") != std::string::npos ||
+            lower.find("выключён") != std::string::npos ||
+            lower.find("какое состояние") != std::string::npos ||
+            lower.find("проверь состояние") != std::string::npos;
 
         bool stateTerm = lower.find("enabled") != std::string::npos ||
             lower.find("disabled") != std::string::npos ||
             lower.find(" on") != std::string::npos ||
             lower.find(" off") != std::string::npos ||
             lower.find("status") != std::string::npos ||
-            lower.find("state") != std::string::npos;
+            lower.find("state") != std::string::npos ||
+            lower.find("включен") != std::string::npos ||
+            lower.find("включена") != std::string::npos ||
+            lower.find("включено") != std::string::npos ||
+            lower.find("включён") != std::string::npos ||
+            lower.find("выключен") != std::string::npos ||
+            lower.find("выключён") != std::string::npos ||
+            lower.find("выключена") != std::string::npos ||
+            lower.find("выключено") != std::string::npos ||
+            lower.find("работает") != std::string::npos ||
+            lower.find("состояние") != std::string::npos ||
+            lower.find("статус") != std::string::npos ||
+            lower.find("активен") != std::string::npos ||
+            lower.find("активна") != std::string::npos;
 
         return queryLike && stateTerm;
     }
 
     std::string Chatbot::process(std::string const& input) {
+        m_russianMode = utf8::isCyrillic(input);
+        auto normalizedInput = utf8::lowercase(input);
+
+        if (m_russianMode) {
+            if (normalizedInput.find("не включи") != std::string::npos ||
+                normalizedInput.find("не включай") != std::string::npos ||
+                normalizedInput.find("не выключи") != std::string::npos ||
+                normalizedInput.find("не выключай") != std::string::npos ||
+                normalizedInput.find("не отключай") != std::string::npos) {
+                return "Понял. Не буду менять эту настройку.";
+            }
+            if (normalizedInput.find("привет") != std::string::npos ||
+                normalizedInput.find("здравствуй") != std::string::npos ||
+                normalizedInput.find("добрый день") != std::string::npos) {
+                return "Привет! Я Clipsy. Могу помочь с настройками Eclipse и простыми вычислениями.";
+            }
+            if (normalizedInput.find("как дела") != std::string::npos) {
+                return "Всё в порядке, я готов помочь с настройками Eclipse.";
+            }
+            if (normalizedInput.find("спасибо") != std::string::npos) {
+                return "Пожалуйста! Обращайся, если понадобится помощь.";
+            }
+            if (normalizedInput.find("кто ты") != std::string::npos) {
+                return "Я Clipsy — встроенный помощник Eclipse.";
+            }
+            if (normalizedInput.find("что умеешь") != std::string::npos ||
+                normalizedInput.find("что ты умеешь") != std::string::npos) {
+                return "Я могу вычислять простые примеры, включать и выключать известные настройки Eclipse, а также сообщать их состояние.";
+            }
+        }
+
         auto entities = m_entityExtractor.extract(input);
 
         auto results = m_intentEngine.classify(input);
@@ -299,9 +446,9 @@ namespace eclipse::ai {
         };
 
         auto isSettingIntent = [this](Intent i) {
-            return i == m_enableSettingIntent ||
-                i == m_disableSettingIntent ||
-                i == m_checkSettingStateIntent;
+            return (m_enableSettingIntent && i == m_enableSettingIntent) ||
+                (m_disableSettingIntent && i == m_disableSettingIntent) ||
+                (m_checkSettingStateIntent && i == m_checkSettingStateIntent);
         };
 
         if (isSettingIntent(intent) && !hasSettingEntity()) {
@@ -327,18 +474,28 @@ namespace eclipse::ai {
         }
 
         std::string reply;
+        bool usedCombo = false;
+        bool usedAction = false;
 
         if (auto combo = m_comboDetector.detect(results, 0.15f)) {
+            usedCombo = true;
             if (combo->get().vadOverride) {
                 m_emotionModel.applyIntent(*combo->get().vadOverride, 1.0f);
             }
             reply = m_templateEngine.generateCombo(combo->get().templateTag, emotion, fatigueLevel);
         } else if (fillResult.status == SlotFillStatus::AWAITING_SLOT) {
             reply = fillResult.nextPrompt;
+            if (m_russianMode) {
+                if (m_slotFiller.activeIntent() == m_enableSettingIntent) reply = "Какую настройку включить?";
+                else if (m_slotFiller.activeIntent() == m_disableSettingIntent) reply = "Какую настройку выключить?";
+                else if (m_slotFiller.activeIntent() == m_checkSettingStateIntent) reply = "Состояние какой настройки проверить?";
+                else if (m_slotFiller.activeIntent() == m_mathQueryIntent) reply = "Какой пример нужно вычислить?";
+            }
         } else if (fillResult.status == SlotFillStatus::COMPLETE) {
             m_slotFiller.reset();
 
             if (auto actionResult = m_actionRegistry.dispatch(fillResult.intent, fillResult.filled)) {
+                usedAction = true;
                 reply = actionResult->response;
                 if (!actionResult->success) {
                     m_emotionModel.applyIntent(m_complaintIntent, 0.5f);
@@ -356,23 +513,37 @@ namespace eclipse::ai {
             reply = m_templateEngine.generate(Intent::INVALID, emotion, fatigueLevel);
         }
 
+        if (m_russianMode && !usedAction) {
+            if (usedCombo) {
+                reply = "Я распознал несколько команд, но пока не умею объединять их в одном сообщении на русском.";
+            } else if (fillResult.status == SlotFillStatus::AWAITING_SLOT) {
+                // The prompt was localized above.
+            } else if (m_complaintIntent && intent == m_complaintIntent) {
+                reply = "Понял. Опиши, что именно не работает, и я попробую помочь.";
+            } else if (m_mathQueryIntent && intent == m_mathQueryIntent) {
+                reply = "Напиши пример, например: 12 * (4 + 2).";
+            } else {
+                reply = "Я пока не умею вести свободный диалог, но понимаю основные команды на русском. Можешь попросить меня включить или выключить настройку Eclipse либо вычислить пример.";
+            }
+        }
+
         return reply;
     }
 
     void Chatbot::setupActions() {
         if (m_mathQueryIntent) {
-            m_actionRegistry.registerAction(m_mathQueryIntent, [](EntityMap const& slots) -> ActionResult {
+            m_actionRegistry.registerAction(m_mathQueryIntent, [this](EntityMap const& slots) -> ActionResult {
                 auto it = slots.find("expression");
                 if (it == slots.end()) {
-                    return { "I still need the expression to evaluate.", false };
+                    return { m_russianMode ? "Мне нужно выражение, которое нужно вычислить." : "I still need the expression to evaluate.", false };
                 }
 
                 auto res = rift::evaluate(it->second.raw);
                 if (!res) {
-                    return { "Sorry, I'm bad at math", false };
+                    return { m_russianMode ? "Не получилось вычислить это выражение." : "Sorry, I'm bad at math", false };
                 }
 
-                return { fmt::format("The answer is {}.", *res), true };
+                return { m_russianMode ? fmt::format("Ответ: {}.", *res) : fmt::format("The answer is {}.", *res), true };
             });
         }
 
@@ -382,19 +553,20 @@ namespace eclipse::ai {
                 [this](EntityMap const& slots) -> ActionResult {
                     auto setting = resolveSettingID(slots, m_settingNameMap);
                     if (!setting) {
-                        return { "What setting would you like to enable?", false };
+                        return { m_russianMode ? "Какую настройку включить?" : "What setting would you like to enable?", false };
                     }
 
-                    auto actualIt = m_settingActualNames.find(*setting);
-                    std::string actualName = actualIt != m_settingActualNames.end() ? actualIt->second : *setting;
+                    std::string actualName = resolveSettingDisplayName(
+                        *setting, m_settingActualNames, m_settingNameMap, m_russianMode
+                    );
 
                     if (config::get<bool>(*setting, false)) {
-                        return { fmt::format("{} is already enabled.", actualName), true };
+                        return { m_russianMode ? fmt::format("{} уже включена.", actualName) : fmt::format("{} is already enabled.", actualName), true };
                     }
 
                     config::set(*setting, true);
 
-                    return { fmt::format("{} enabled.", actualName), true };
+                    return { m_russianMode ? fmt::format("{} включена.", actualName) : fmt::format("{} enabled.", actualName), true };
                 }
             );
         }
@@ -405,19 +577,20 @@ namespace eclipse::ai {
                 [this](EntityMap const& slots) -> ActionResult {
                     auto setting = resolveSettingID(slots, m_settingNameMap);
                     if (!setting) {
-                        return { "What setting would you like to disable?", false };
+                        return { m_russianMode ? "Какую настройку выключить?" : "What setting would you like to disable?", false };
                     }
 
-                    auto actualIt = m_settingActualNames.find(*setting);
-                    std::string actualName = actualIt != m_settingActualNames.end() ? actualIt->second : *setting;
+                    std::string actualName = resolveSettingDisplayName(
+                        *setting, m_settingActualNames, m_settingNameMap, m_russianMode
+                    );
 
                     if (!config::get<bool>(*setting, false)) {
-                        return { fmt::format("{} is already disabled.", actualName), true };
+                        return { m_russianMode ? fmt::format("{} уже выключена.", actualName) : fmt::format("{} is already disabled.", actualName), true };
                     }
 
                     config::set(*setting, false);
 
-                    return { fmt::format("{} disabled.", actualName), true };
+                    return { m_russianMode ? fmt::format("{} выключена.", actualName) : fmt::format("{} disabled.", actualName), true };
                 }
             );
         }
@@ -428,14 +601,17 @@ namespace eclipse::ai {
                 [this](EntityMap const& slots) -> ActionResult {
                     auto setting = resolveSettingID(slots, m_settingNameMap);
                     if (!setting) {
-                        return { "Which setting's state would you like to check?", false };
+                        return { m_russianMode ? "Состояние какой настройки проверить?" : "Which setting's state would you like to check?", false };
                     }
 
-                    auto actualIt = m_settingActualNames.find(*setting);
-                    std::string actualName = actualIt != m_settingActualNames.end() ? actualIt->second : *setting;
+                    std::string actualName = resolveSettingDisplayName(
+                        *setting, m_settingActualNames, m_settingNameMap, m_russianMode
+                    );
 
                     bool enabled = config::get<bool>(*setting, false);
-                    return { fmt::format("{} is currently {}.", actualName, enabled ? "enabled" : "disabled"), true };
+                    return { m_russianMode
+                        ? fmt::format("{} сейчас {}.", actualName, enabled ? "включена" : "выключена")
+                        : fmt::format("{} is currently {}.", actualName, enabled ? "enabled" : "disabled"), true };
                 }
             );
         }
