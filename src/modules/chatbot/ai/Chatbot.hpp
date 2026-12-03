@@ -21,6 +21,7 @@ namespace eclipse::ai {
         geode::Result<> loadConfig(asp::fs::PathView path);
         std::string process(std::string const& input);
         [[nodiscard]] bool isConfigured() const { return m_configLoaded; }
+        [[nodiscard]] bool wasLastCommandLocal() const { return m_lastWasLocalCommand; }
 
         void setupActions();
 
@@ -56,6 +57,7 @@ namespace eclipse::ai {
         Intent m_complaintIntent = Intent::INVALID;
         bool m_russianMode = false;
         bool m_configLoaded = false;
+        bool m_lastWasLocalCommand = false;
         std::string m_lastUserMessage;
         std::string m_lastAssistantMessage;
     };
