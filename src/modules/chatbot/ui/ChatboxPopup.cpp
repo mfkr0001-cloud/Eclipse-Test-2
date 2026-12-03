@@ -1,5 +1,6 @@
 #include "ChatboxPopup.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 using namespace geode::prelude;
@@ -27,29 +28,106 @@ namespace eclipse::ai {
         auto row = CCNode::create();
         if (!row) return;
 
-        // A row starts at the left edge of the scroll content. The default
-        // centered anchor shifted bubbles outside the chat window on mobile.
-        auto rowWidth = m_chatHistory->getContentSize().width;
-        auto bubbleSize = bubble->getContentSize();
-        row->setContentSize({rowWidth, bubbleSize.height});
+        // Every bubble lives in its own full-width row. Rows and bubbles are
+        // positioned only by relayoutMessages(), never by an automatic layout,
+        // so nothing can end up outside of the chat window.
         row->setAnchorPoint({0.f, 0.f});
-
-        bubble->setAnchorPoint(isMine ? CCPoint{1.f, 0.f} : CCPoint{0.f, 0.f});
-        bubble->setPosition(isMine
-            ? CCPoint{rowWidth - 4.f, 0.f}
-            : CCPoint{4.f, 0.f});
+        bubble->setAnchorPoint({0.f, 0.f});
         row->addChild(bubble);
 
-        m_messages.push_back(bubble);
+        bubble->setOnSizeChanged([this] {
+            this->relayoutMessages();
+        });
+
+        m_messages.push_back({row, bubble, isMine});
         m_chatHistory->m_contentLayer->addChild(row);
-        this->scrollToBottom();
+        this->relayoutMessages(true);
+    }
+
+    void ChatboxPopup::relayoutMessages(bool forceBottom) {
+        if (!m_chatHistory || !m_chatHistory->m_contentLayer) return;
+
+        constexpr float kPadding = 4.f;   // space between the window edge and a bubble
+        constexpr float kGap = 6.f;       // space between two rows
+
+        auto content = m_chatHistory->m_contentLayer;
+        auto const view = m_chatHistory->getContentSize();
+
+        auto const oldHeight = content->getContentSize().height;
+        auto const oldY = content->getPositionY();
+
+        // The row width is always the visible width of the chat window.
+        auto const rowWidth = view.width;
+        auto const maxBubbleWidth = std::max(1.f, rowWidth - kPadding * 2.f);
+
+        // 1. Measure. Bubbles wider than the window are scaled down to fit.
+        struct Measured { MessageRow* item; float width; float height; };
+        std::vector<Measured> measured;
+        measured.reserve(m_messages.size());
+
+        float totalHeight = kPadding * 2.f;
+        for (auto& item : m_messages) {
+            if (!item.row || !item.bubble) continue;
+            auto const size = item.bubble->getContentSize();
+            float scale = 1.f;
+            if (size.width > maxBubbleWidth && size.width > 0.f) {
+                scale = maxBubbleWidth / size.width;
+            }
+            item.bubble->setScale(scale);
+            auto const width = size.width * scale;
+            auto const height = size.height * scale;
+            measured.push_back({&item, width, height});
+            totalHeight += height + (measured.size() > 1 ? kGap : 0.f);
+        }
+
+        auto const indicatorVisible = m_thinkingIndicator && m_thinkingIndicator->isEnabled();
+        float indicatorHeight = 0.f;
+        if (indicatorVisible) {
+            indicatorHeight = m_thinkingIndicator->getContentSize().height;
+            totalHeight += indicatorHeight + (measured.empty() ? 0.f : kGap);
+        }
+
+        // 2. The content layer is never smaller than the visible area, so the
+        //    ScrollLayer range is [view.height - contentHeight, 0].
+        auto const contentHeight = std::max(view.height, totalHeight);
+        content->setContentSize({rowWidth, contentHeight});
+        content->setPositionX(0.f);
+
+        // 3. Place rows from the top of the content downwards.
+        float y = contentHeight - kPadding;
+        for (auto const& m : measured) {
+            y -= m.height;
+            m.item->row->setContentSize({rowWidth, m.height});
+            m.item->row->setPosition({0.f, y});
+
+            auto const x = m.item->isMine ? rowWidth - kPadding - m.width : kPadding;
+            m.item->bubble->setPosition({x, 0.f});
+
+            y -= kGap;
+        }
+
+        if (m_thinkingIndicator) {
+            if (indicatorVisible) {
+                m_thinkingIndicator->setAnchorPoint({0.f, 0.f});
+                m_thinkingIndicator->setPosition({kPadding + 2.f, y - indicatorHeight});
+            } else {
+                m_thinkingIndicator->setPosition({kPadding + 2.f, 0.f});
+            }
+        }
+
+        // 4. Scroll position: y = 0 is the bottom-most position of a ScrollLayer.
+        auto const minY = view.height - contentHeight;
+        if (forceBottom) {
+            content->setPositionY(0.f);
+        } else {
+            // Keep what the user is looking at stable when the content grows.
+            auto const newY = oldY - (contentHeight - oldHeight);
+            content->setPositionY(std::clamp(newY, std::min(minY, 0.f), 0.f));
+        }
     }
 
     void ChatboxPopup::scrollToBottom() {
-        if (!m_chatHistory || !m_chatHistory->m_contentLayer) return;
-        m_chatHistory->m_contentLayer->updateLayout();
-        // The ScrollLayer uses y = 0 for its bottom-most position.
-        m_chatHistory->m_contentLayer->setPositionY(0.f);
+        this->relayoutMessages(true);
     }
 
     bool ChatboxPopup::init() {
@@ -99,14 +177,7 @@ namespace eclipse::ai {
         m_thinkingIndicator->setZOrder(10);
         m_chatHistory->m_contentLayer->addChild(m_thinkingIndicator);
 
-        m_chatHistory->m_contentLayer->setLayout(
-            SimpleAxisLayout::create(Axis::Column)
-                ->setGap(6.f)
-                ->ignoreInvisibleChildren(false)
-                ->setMainAxisAlignment(MainAxisAlignment::Center)
-                ->setMainAxisScaling(AxisScaling::Grow)
-                ->setCrossAxisAlignment(CrossAxisAlignment::Start)
-        );
+        // Messages are positioned manually by relayoutMessages(); no automatic layout.
 
         m_input->setID("input-box");
         m_chatHistory->setID("chat-history");
@@ -147,7 +218,7 @@ namespace eclipse::ai {
 
         this->lockUI();
         m_thinkingIndicator->setEnabled(true);
-        this->scrollToBottom();
+        this->relayoutMessages(true);
 
         this->runAction(CCSequence::create(
             CCDelayTime::create(random::generate(0.25f, 0.45f)),
@@ -261,11 +332,12 @@ namespace eclipse::ai {
     void ChatboxPopup::showResponse(std::string reply) {
         m_thinkingIndicator->setEnabled(false);
         auto bubble = MessageBubble::createAnimated(std::move(reply), false, [this] {
-            this->scrollToBottom();
+            this->relayoutMessages();
             this->unlockUI();
         });
 
         if (!bubble) {
+            this->relayoutMessages();
             this->unlockUI();
             return;
         }
