@@ -27,11 +27,12 @@ namespace eclipse::ai {
         auto row = CCNode::create();
         if (!row) return;
 
-        // Every message gets a full-width row. This keeps assistant bubbles on
-        // the left and user bubbles on the right without changing vertical order.
+        // A row starts at the left edge of the scroll content. The default
+        // centered anchor shifted bubbles outside the chat window on mobile.
         auto rowWidth = m_chatHistory->getContentSize().width;
         auto bubbleSize = bubble->getContentSize();
         row->setContentSize({rowWidth, bubbleSize.height});
+        row->setAnchorPoint({0.f, 0.f});
 
         bubble->setAnchorPoint(isMine ? CCPoint{1.f, 0.f} : CCPoint{0.f, 0.f});
         bubble->setPosition(isMine
@@ -82,8 +83,6 @@ namespace eclipse::ai {
         });
         if (!m_sendButton) return false;
 
-        // Text allows regular punctuation and UTF-8 input; the custom font
-        // provides the Cyrillic glyphs used by the chat.
         m_input->setCommonFilter(CommonFilter::Text);
         this->addEventListener(KeyboardInputEvent(KEY_Enter), [this](KeyboardInputData& event) {
             if (event.action == KeyboardInputData::Action::Release && m_input->isFocused()) {
@@ -104,8 +103,6 @@ namespace eclipse::ai {
             SimpleAxisLayout::create(Axis::Column)
                 ->setGap(6.f)
                 ->ignoreInvisibleChildren(false)
-                // Keep short conversations in the vertical center of the chat.
-                // The content layer grows when the history exceeds the viewport.
                 ->setMainAxisAlignment(MainAxisAlignment::Center)
                 ->setMainAxisScaling(AxisScaling::Grow)
                 ->setCrossAxisAlignment(CrossAxisAlignment::Start)
@@ -122,8 +119,6 @@ namespace eclipse::ai {
         m_mainLayer->addChildAtPosition(m_scrollbar, Anchor::TopRight, {-8.f, -10.f});
         m_mainLayer->addChildAtPosition(m_sendButton, Anchor::BottomRight, {-22.5f, 25.f});
 
-        // chatbot.json is downloaded asynchronously by updater.cpp. Do not
-        // prevent the popup from opening while the first download is pending.
         auto configResult = m_chatbot.loadConfig(Mod::get()->getSaveDir() / "chatbot.json");
         if (!configResult) {
             log::warn("Clipsy config is not ready; using local conversation mode: {}", configResult.unwrapErr());
@@ -140,7 +135,6 @@ namespace eclipse::ai {
     void ChatboxPopup::submitMessage(ZStringView text) {
         if (m_isGenerating || text.empty()) return;
 
-        // Retry after the asynchronous configuration download has had time to finish.
         if (!m_chatbot.isConfigured()) {
             auto configResult = m_chatbot.loadConfig(Mod::get()->getSaveDir() / "chatbot.json");
             if (!configResult) {
@@ -167,8 +161,7 @@ namespace eclipse::ai {
     }
 
     void ChatboxPopup::generateResponse(std::string prompt) {
-        // Run local menu/settings commands first. Only ordinary conversation is
-        // sent to the remote model, so AI text cannot directly execute game actions.
+        // Local commands still run first and cannot be triggered by AI text.
         auto localReply = m_chatbot.process(prompt);
         if (m_chatbot.wasLastCommandLocal()) {
             this->showResponse(std::move(localReply));
@@ -182,7 +175,21 @@ namespace eclipse::ai {
         constexpr auto endpoint = "https://eclipse-test-2.onrender.com/chat";
 
         matjson::Value payload = matjson::Value::object();
-        payload["message"] = std::move(prompt);
+        payload["message"] = prompt;
+
+        auto history = matjson::Value::array();
+        for (auto const& [role, content] : m_conversationHistory) {
+            matjson::Value turn = matjson::Value::object();
+            turn["role"] = role;
+            turn["text"] = content;
+            history.push(turn);
+        }
+        payload["history"] = std::move(history);
+
+        m_conversationHistory.emplace_back("user", prompt);
+        while (m_conversationHistory.size() > 12) {
+            m_conversationHistory.erase(m_conversationHistory.begin());
+        }
 
         m_aiRequest.spawn(
             web::WebRequest()
@@ -198,8 +205,6 @@ namespace eclipse::ai {
                     auto bodyResult = response.string();
                     auto responseBody = bodyResult.isOk() ? bodyResult.unwrap() : std::string{};
 
-                    // The server intentionally hides provider credentials/details,
-                    // but its HTTP status still tells us which configuration to check.
                     log::warn(
                         "Clipsy AI request failed: HTTP {}, network error: '{}', response: '{}'",
                         status,
@@ -208,11 +213,11 @@ namespace eclipse::ai {
                     );
 
                     if (status == 503) {
-                        this->showResponse("На сервере не настроен OPENAI_API_KEY. Проверь Environment в Render.");
+                        this->showResponse("На сервере не настроен GEMINI_API_KEY. Проверь Environment в Render.");
                     } else if (status == 429) {
                         this->showResponse("Слишком много запросов к Clipsy. Подожди минуту и попробуй снова.");
                     } else if (status == 502) {
-                        this->showResponse("Сервер запущен, но AI не ответил. Проверь секретный API-ключ и настройки модели на Render.");
+                        this->showResponse("Сервер запущен, но Gemini не ответил. Проверь API-ключ и настройки модели на Render.");
                     } else if (status > 0) {
                         this->showResponse(fmt::format("AI-сервер вернул ошибку HTTP {}. Подробности есть в логе Geode.", status));
                     } else {
@@ -241,6 +246,11 @@ namespace eclipse::ai {
                     log::warn("Clipsy AI returned an empty reply");
                     this->showResponse("AI-сервер не вернул текстовый ответ.");
                     return;
+                }
+
+                m_conversationHistory.emplace_back("model", reply);
+                while (m_conversationHistory.size() > 12) {
+                    m_conversationHistory.erase(m_conversationHistory.begin());
                 }
 
                 this->showResponse(std::move(reply));
