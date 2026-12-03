@@ -3,7 +3,7 @@ import OpenAI from "openai";
 import { rateLimit } from "express-rate-limit";
 
 const app = express();
-const port = Number(process.env.PORT || 3000);
+app.set("trust proxy", 1);                                                                             const port = Number(process.env.PORT || 3000);
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "32kb" }));
