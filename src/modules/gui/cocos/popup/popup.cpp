@@ -1,11 +1,9 @@
-
 #include "popup.hpp"
 #include <modules/config/config.hpp>
 #include <modules/gui/cocos/cocos.hpp>
 #include <modules/gui/theming/manager.hpp>
 #include <modules/utils/SingletonCache.hpp>
 
-#include <cmath>
 #include <utility>
 
 #include "content-view.hpp"
@@ -21,13 +19,7 @@ namespace eclipse::gui::cocos {
         auto winSize = utils::get<cocos2d::CCDirector>()->getWinSize();
         this->setTitle("");
         m_buttonMenu->setContentSize(winSize);
-
-        // The close button keeps its place inside the popup. It is positioned in
-        // updateCloseButton() (now, on enter and whenever the screen size changes)
-        // instead of once with values that depend on the layout state during init.
-        m_lastWinSize = winSize;
-        this->updateCloseButton();
-
+        m_closeBtn->setPosition(0.f, 280.f);
         m_bgSprite->removeMeAndCleanup();
 
         // The behind background for the entire popup to get the outline
@@ -83,48 +75,7 @@ namespace eclipse::gui::cocos {
         m_contentMenu->setPosition(125.f, 270.f);
         m_mainLayer->addChild(m_contentMenu, 1);
 
-        this->updateCloseButton();
-        this->scheduleUpdate();
-
         return true;
-    }
-
-    void Popup::updateCloseButton() {
-        if (!m_closeBtn || !m_buttonMenu || !m_mainLayer) return;
-
-        // Fixed spot inside the popup, in the popup's own coordinates.
-        auto const popupSize = m_mainLayer->getContentSize();
-        cocos2d::CCPoint const target{14.f, popupSize.height - 20.f};
-
-        // Convert it into the button menu's space using the current transforms.
-        // Scale and position of the popup cancel out, so this is correct while the
-        // popup animates, on any resolution and in both PC / Mobile views.
-        auto const local = m_buttonMenu->convertToNodeSpace(m_mainLayer->convertToWorldSpace(target));
-        if (!std::isfinite(local.x) || !std::isfinite(local.y)) return;
-
-        auto const current = m_closeBtn->getPosition();
-        if (std::abs(current.x - local.x) > 0.01f || std::abs(current.y - local.y) > 0.01f) {
-            m_closeBtn->setPosition(local);
-        }
-    }
-
-    void Popup::onEnter() {
-        geode::Popup::onEnter();
-        this->updateCloseButton();
-    }
-
-    void Popup::update(float dt) {
-        geode::Popup::update(dt);
-
-        // Keep the button menu covering the screen after a window / resolution change.
-        auto const winSize = utils::get<cocos2d::CCDirector>()->getWinSize();
-        if (winSize.width != m_lastWinSize.width || winSize.height != m_lastWinSize.height) {
-            m_lastWinSize = winSize;
-            m_buttonMenu->setContentSize(winSize);
-        }
-
-        // Cheap check; only touches the button if a layout pass moved it.
-        this->updateCloseButton();
     }
 
     Popup* Popup::create(Tabs const& tabs) {
