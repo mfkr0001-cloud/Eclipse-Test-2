@@ -4,10 +4,13 @@
 #include <rift.hpp>
 #include <modules/config/config.hpp>
 #include <modules/gui/gui.hpp>
+#include <modules/gui/theming/manager.hpp>
 #include <modules/gui/cocos/components/ToggleComponent.hpp>
 
 #include <cctype>
+#include <filesystem>
 #include <initializer_list>
+#include <optional>
 #include <sstream>
 #include <string_view>
 
@@ -71,6 +74,116 @@ namespace eclipse::ai {
             }
         }
         return false;
+    }
+
+
+    struct ClipsyThemePreset {
+        std::string_view name;
+        gui::Color accent;
+        gui::Color background;
+        bool glass = false;
+        bool neon = false;
+    };
+
+    static std::optional<ClipsyThemePreset> resolveClipsyTheme(std::string_view text) {
+        if (containsAny(text, {"стандартную тему", "тему по умолчанию", "верни стандарт", "сбрось тему",
+            "default theme", "standard theme", "reset theme", "restore default"})) {
+            return ClipsyThemePreset{"__default__", {}, {}};
+        }
+
+        if (containsAny(text, {"cyberpunk", "киберпанк"})) {
+            return ClipsyThemePreset{"Cyberpunk", {0.96f, 0.12f, 0.62f}, {0.075f, 0.025f, 0.105f}, false, true};
+        }
+        if (containsAny(text, {"neon", "неон"})) {
+            return ClipsyThemePreset{"Neon", {0.08f, 0.92f, 0.88f}, {0.025f, 0.045f, 0.085f}, false, true};
+        }
+        if (containsAny(text, {"стеклян", "glass", "glassmorphism"})) {
+            return ClipsyThemePreset{"Glass", {0.30f, 0.66f, 0.98f}, {0.055f, 0.085f, 0.14f}, true, false};
+        }
+        if (containsAny(text, {"тёмн", "темн", "dark theme", "dark mode"})) {
+            return ClipsyThemePreset{"Dark", {0.38f, 0.48f, 0.68f}, {0.045f, 0.05f, 0.065f}};
+        }
+        if (containsAny(text, {"красн", "red"})) {
+            return ClipsyThemePreset{"Ruby", {0.91f, 0.12f, 0.19f}, {0.085f, 0.025f, 0.035f}};
+        }
+        if (containsAny(text, {"син", "blue"})) {
+            return ClipsyThemePreset{"Ocean", {0.12f, 0.43f, 0.96f}, {0.025f, 0.045f, 0.095f}};
+        }
+        if (containsAny(text, {"зелён", "зелен", "green"})) {
+            return ClipsyThemePreset{"Emerald", {0.10f, 0.72f, 0.39f}, {0.025f, 0.075f, 0.055f}};
+        }
+        if (containsAny(text, {"фиолет", "purple", "violet"})) {
+            return ClipsyThemePreset{"Amethyst", {0.60f, 0.30f, 0.95f}, {0.055f, 0.03f, 0.09f}};
+        }
+        if (containsAny(text, {"оранж", "orange"})) {
+            return ClipsyThemePreset{"Ember", {0.98f, 0.42f, 0.10f}, {0.09f, 0.045f, 0.02f}};
+        }
+        return std::nullopt;
+    }
+
+    static bool isThemeChangeRequest(std::string_view text) {
+        return containsAny(text, {
+            "сделай", "сделать", "поставь", "установи", "включи", "верни", "сбрось", "измени", "переключи",
+            "make", "set", "switch", "enable", "change", "restore", "reset"
+        });
+    }
+
+    static std::string applyClipsyTheme(std::string_view normalized, bool russian) {
+        auto preset = resolveClipsyTheme(normalized);
+        if (!preset || (!isThemeChangeRequest(normalized) &&
+            !containsAny(normalized, {"верни стандартную тему", "restore default theme", "reset theme"}))) {
+            return {};
+        }
+
+        auto manager = gui::ThemeManager::get();
+        if (!manager) {
+            return russian ? "Не удалось получить менеджер тем Eclipse." : "Could not access the Eclipse theme manager.";
+        }
+
+        if (preset->name == "__default__") {
+            std::error_code error;
+            std::filesystem::remove(geode::Mod::get()->getSaveDir() / "theme.json", error);
+            if (error) {
+                geode::log::error("Clipsy could not remove the saved theme: {}", error.message());
+                return russian ? "Не удалось сбросить сохранённую тему Eclipse." : "Could not reset the saved Eclipse theme.";
+            }
+
+            auto themes = gui::ThemeManager::listAvailableThemes();
+            #if defined(GEODE_IS_DESKTOP) || defined(GEODE_IS_ANDROID)
+            auto defaultPath = geode::Mod::get()->getResourcesDir() / "Themes" / "megaoverlay.json";
+            #else
+            auto defaultPath = geode::Mod::get()->getResourcesDir() / "Themes" / "catppuccinmacchiato.json";
+            #endif
+            for (size_t i = 0; i < themes.size(); ++i) {
+                if (themes[i].path == defaultPath) {
+                    config::set("themeIndex", static_cast<int>(i));
+                    break;
+                }
+            }
+            manager->reloadTheme();
+            return russian ? "Стандартная тема Eclipse восстановлена." : "The default Eclipse theme has been restored.";
+        }
+
+        manager->applyAccentColor(preset->accent);
+        manager->applyBackgroundColor(preset->background);
+        manager->setThemeName(std::string(preset->name));
+        manager->setThemeDescription("Applied by Clipsy Design Control");
+        manager->setThemeAuthor("Clipsy");
+
+        if (preset->glass) {
+            manager->setBlurEnabled(true);
+            manager->setBlurRadius(1.6f);
+            manager->setWindowRounding(12.f);
+            manager->setFrameRounding(8.f);
+        } else {
+            manager->setWindowRounding(6.f);
+            manager->setFrameRounding(5.f);
+        }
+
+        manager->saveTheme();
+        return russian
+            ? fmt::format("Готово! Применил тему «{}» и сохранил её. Она останется после перезапуска Geometry Dash.", preset->name)
+            : fmt::format("Done! Applied the '{}' theme and saved it. It will remain after Geometry Dash restarts.", preset->name);
     }
 
     geode::Result<> Chatbot::loadConfig(asp::fs::PathView path) {
@@ -507,11 +620,19 @@ namespace eclipse::ai {
         // A negative request must never trigger a menu action.
         if (containsAny(normalizedInput, {
             "не открывай меню", "не открывай настройки", "не закрывай меню",
-            "не переключай меню", "don't open menu", "do not open menu",
-            "don't close menu", "do not close menu"
+            "не переключай меню", "не меняй тему", "не меняй дизайн", "не включай тему",
+            "don't open menu", "do not open menu", "don't close menu", "do not close menu",
+            "don't change theme", "do not change theme", "don't apply theme", "do not apply theme"
         })) {
             m_lastWasLocalCommand = true;
             return remember(m_russianMode ? "Понял. Не буду менять состояние меню." : "Understood. I won't change the menu state.");
+        }
+
+
+        // Theme requests are local native commands: Gemini text can never apply a theme.
+        if (auto themeReply = applyClipsyTheme(normalizedInput, m_russianMode); !themeReply.empty()) {
+            m_lastWasLocalCommand = true;
+            return remember(std::move(themeReply));
         }
 
         auto& engine = gui::Engine::get();
