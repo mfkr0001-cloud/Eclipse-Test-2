@@ -1,14 +1,15 @@
 #include "Chatbot.hpp"
 #include "Utf8.hpp"
+#include "LevelCreator.hpp"
 
 #include <rift.hpp>
+#include <asp/fs/fs.hpp>
 #include <modules/config/config.hpp>
 #include <modules/gui/gui.hpp>
 #include <modules/gui/theming/manager.hpp>
 #include <modules/gui/cocos/components/ToggleComponent.hpp>
 
 #include <cctype>
-#include <filesystem>
 #include <initializer_list>
 #include <optional>
 #include <sstream>
@@ -141,11 +142,13 @@ namespace eclipse::ai {
         }
 
         if (preset->name == "__default__") {
-            std::error_code error;
-            std::filesystem::remove(geode::Mod::get()->getSaveDir() / "theme.json", error);
-            if (error) {
-                geode::log::error("Clipsy could not remove the saved theme: {}", error.message());
-                return russian ? "Не удалось сбросить сохранённую тему Eclipse." : "Could not reset the saved Eclipse theme.";
+            auto savedThemePath = geode::Mod::get()->getSaveDir() / "theme.json";
+            if (savedThemePath.exists()) {
+                auto removeResult = asp::fs::remove(savedThemePath);
+                if (removeResult.isErr()) {
+                    geode::log::error("Clipsy could not remove the saved theme: {}", removeResult.unwrapErr());
+                    return russian ? "Не удалось сбросить сохранённую тему Eclipse." : "Could not reset the saved Eclipse theme.";
+                }
             }
 
             auto themes = gui::ThemeManager::listAvailableThemes();
@@ -628,6 +631,12 @@ namespace eclipse::ai {
             return remember(m_russianMode ? "Понял. Не буду менять состояние меню." : "Understood. I won't change the menu state.");
         }
 
+
+        // Level Creator commands are processed locally and only mutate an open editor.
+        if (auto creatorReply = processLevelCreatorCommand(normalizedInput, m_russianMode)) {
+            m_lastWasLocalCommand = true;
+            return remember(std::move(*creatorReply));
+        }
 
         // Theme requests are local native commands: Gemini text can never apply a theme.
         if (auto themeReply = applyClipsyTheme(normalizedInput, m_russianMode); !themeReply.empty()) {
