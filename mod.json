@@ -124,6 +124,40 @@
 			"platforms": [
 				"android"
 			]
+		},
+		"android-pc-menu-style": {
+			"name": "PC View Style",
+			"description": "Choose the layout used in PC View.",
+			"type": "string",
+			"one-of": [
+				"Tabbed",
+				"Panel",
+				"Sidebar",
+				"Cocos UI"
+			],
+			"default": {
+				"android": "Tabbed"
+			},
+			"platforms": [
+				"android"
+			]
+		},
+		"android-mobile-menu-style": {
+			"name": "Mobile View Style",
+			"description": "Choose the layout used in Mobile View.",
+			"type": "string",
+			"one-of": [
+				"Tabbed",
+				"Panel",
+				"Sidebar",
+				"Cocos UI"
+			],
+			"default": {
+				"android": "Cocos UI"
+			},
+			"platforms": [
+				"android"
+			]
 		}
 	}
 }
