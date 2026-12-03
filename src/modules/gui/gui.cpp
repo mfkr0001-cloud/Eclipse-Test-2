@@ -212,13 +212,9 @@ namespace eclipse::gui {
     MenuTab* MenuTab::find(std::string_view name) { return &Engine::get().findTab(name); }
 
     void Engine::setRenderer(RendererType type) {
-        // Android exposes explicit PC View / Mobile View modes. Desktop and iOS
-        // keep the original ImGui / Cocos selector.
-#ifdef GEODE_IS_ANDROID
-        type = geode::getMod()->getSettingValue<std::string>("android-menu-style") == "PC View"
-            ? RendererType::ImGui
-            : RendererType::Cocos2d;
-#else
+        // Android chooses the renderer from the active PC/Mobile View style
+        // in main.cpp. Desktop and iOS use the original renderer selector.
+#ifndef GEODE_IS_ANDROID
         type = geode::getMod()->getSettingValue<std::string>("menu-style") == "ImGui"
             ? RendererType::ImGui
             : RendererType::Cocos2d;
