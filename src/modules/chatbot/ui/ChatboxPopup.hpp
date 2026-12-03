@@ -25,9 +25,6 @@ namespace eclipse::ai {
         void requestRemoteReply(std::string prompt);
         void addBubble(MessageBubble* bubble, bool isMine);
         void scrollToBottom();
-        /// Positions every row inside the chat window by hand: fixed padding, rows start at the
-        /// top, bubbles are clamped to the visible width and the content height always covers the view.
-        void relayoutMessages(bool forceBottom = false);
 
         void lockUI();
         void unlockUI();
@@ -36,12 +33,7 @@ namespace eclipse::ai {
         Chatbot m_chatbot;
         geode::async::TaskHolder<geode::utils::web::WebResponse> m_aiRequest;
 
-        struct MessageRow {
-            geode::Ref<cocos2d::CCNode> row;
-            geode::Ref<MessageBubble> bubble;
-            bool isMine = false;
-        };
-        std::vector<MessageRow> m_messages;
+        std::vector<geode::Ref<MessageBubble>> m_messages;
         // Recent remote conversation turns, sent to Gemini for context.
         std::vector<std::pair<std::string, std::string>> m_conversationHistory;
 
