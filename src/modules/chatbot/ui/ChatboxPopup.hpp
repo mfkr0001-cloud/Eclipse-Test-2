@@ -1,5 +1,6 @@
 #pragma once
 #include <Geode/ui/Button.hpp>
+#include <Geode/utils/web.hpp>
 
 #include "MessageBubble.hpp"
 #include "ThinkingIndicator.hpp"
@@ -16,6 +17,8 @@ namespace eclipse::ai {
         bool init() override;
         void submitMessage(geode::ZStringView text);
         void generateResponse(std::string prompt);
+        void showResponse(std::string reply);
+        void requestRemoteReply(std::string prompt);
         void addBubble(MessageBubble* bubble, bool isMine);
         void scrollToBottom();
 
@@ -24,6 +27,7 @@ namespace eclipse::ai {
 
     private:
         Chatbot m_chatbot;
+        geode::async::TaskHolder<geode::utils::web::WebResponse> m_aiRequest;
 
         std::vector<geode::Ref<MessageBubble>> m_messages;
 
