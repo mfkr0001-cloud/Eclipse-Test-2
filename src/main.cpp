@@ -361,21 +361,14 @@ $on_mod(Loaded) {
     auto* theme = gui::ThemeManager::get();
     auto applyAndroidMenuStyle = [theme, mod](std::string const&) {
         const bool pcView = mod->getSettingValue<std::string>("android-menu-style") == "PC View";
-        const auto style = mod->getSettingValue<std::string>(
-            pcView ? "android-pc-menu-style" : "android-mobile-menu-style"
-        );
+        const auto styleSetting = pcView ? "android-pc-menu-style" : "android-mobile-menu-style";
+        const auto selectedStyle = mod->getSettingValue<std::string>(styleSetting);
 
-        // The selected layout is stored separately for PC and Mobile View.
-        // This prevents switching views from overwriting the other view's choice.
-        if (style == "Cocos UI") {
-            theme->setRenderer(gui::RendererType::Cocos2d);
-        } else {
-            gui::imgui::LayoutMode layout = gui::imgui::LayoutMode::Tabbed;
-            if (style == "Panel") layout = gui::imgui::LayoutMode::Panel;
-            else if (style == "Sidebar") layout = gui::imgui::LayoutMode::Sidebar;
-
-            // Apply the PC preset once when entering PC View for the first time.
-            if (pcView && !config::get<bool>("interface.pc-style-preset-initialized", false)) {
+        // Keep the existing first-launch PC preset, but do not let a theme preset
+        // override the independently selected PC / Mobile menu layout.
+        if (pcView) {
+            const bool firstPcStyleLaunch = !config::get<bool>("interface.pc-style-preset-initialized", false);
+            if (firstPcStyleLaunch) {
                 auto presetPath = mod->getResourcesDir() / "Themes" / "megaoverlay.json";
                 if (theme->loadTheme(presetPath)) {
                     config::set("windows", std::vector<matjson::Value>{});
@@ -387,19 +380,28 @@ $on_mod(Loaded) {
                     geode::log::error("Failed to load the Android PC View MegaOverlay preset");
                 }
             }
+        }
+
+        if (selectedStyle == "Cocos UI") {
+            theme->setRenderer(gui::RendererType::Cocos2d);
+        } else {
             theme->setRenderer(gui::RendererType::ImGui);
-            theme->setLayoutMode(layout);
+            if (selectedStyle == "Panel") {
+                theme->setLayoutMode(gui::imgui::LayoutMode::Panel);
+            } else if (selectedStyle == "Sidebar") {
+                theme->setLayoutMode(gui::imgui::LayoutMode::Sidebar);
+            } else {
+                theme->setLayoutMode(gui::imgui::LayoutMode::Tabbed);
+            }
         }
         theme->saveTheme();
     };
 
-    auto refreshAndroidMenuStyle = [applyAndroidMenuStyle](std::string const& style) {
-        applyAndroidMenuStyle(style);
-    };
-    applyAndroidMenuStyle({});
-    geode::listenForSettingChanges<std::string>("android-menu-style", refreshAndroidMenuStyle);
-    geode::listenForSettingChanges<std::string>("android-pc-menu-style", refreshAndroidMenuStyle);
-    geode::listenForSettingChanges<std::string>("android-mobile-menu-style", refreshAndroidMenuStyle);
+    auto androidMenuStyle = mod->getSettingValue<std::string>("android-menu-style");
+    applyAndroidMenuStyle(androidMenuStyle);
+    geode::listenForSettingChanges<std::string>("android-menu-style", applyAndroidMenuStyle);
+    geode::listenForSettingChanges<std::string>("android-pc-menu-style", applyAndroidMenuStyle);
+    geode::listenForSettingChanges<std::string>("android-mobile-menu-style", applyAndroidMenuStyle);
 #else
     geode::listenForSettingChanges<std::string>("menu-style", [](std::string const& style) {
         gui::ThemeManager::get()->setRenderer(
