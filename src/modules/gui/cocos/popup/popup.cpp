@@ -19,14 +19,16 @@ namespace eclipse::gui::cocos {
         auto winSize = utils::get<cocos2d::CCDirector>()->getWinSize();
         this->setTitle("");
         m_buttonMenu->setContentSize(winSize);
-        // Keep the close button attached to the popup's top-left corner.
-        // The button menu spans the whole screen, so screen-origin coordinates
-        // must include the centered popup's offset (important on Android).
+
+        // Position the close button using the popup's transformed world-space
+        // bounds. The button menu covers the screen, so raw popup-local values
+        // are incorrect on mobile when the popup is scaled.
         auto popupSize = m_mainLayer->getContentSize();
-        m_closeBtn->setPosition(
-            (winSize.width - popupSize.width) / 2.f + 14.f,
-            (winSize.height + popupSize.height) / 2.f - 20.f
+        auto closeWorldPos = m_mainLayer->convertToWorldSpace(
+            CCPoint{14.f, popupSize.height - 20.f}
         );
+        m_closeBtn->setPosition(m_buttonMenu->convertToNodeSpace(closeWorldPos));
+
         m_bgSprite->removeMeAndCleanup();
 
         // The behind background for the entire popup to get the outline
