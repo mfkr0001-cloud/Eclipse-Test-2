@@ -2,6 +2,10 @@
 #include <Geode/ui/Button.hpp>
 #include <Geode/utils/web.hpp>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "MessageBubble.hpp"
 #include "ThinkingIndicator.hpp"
 #include "../ai/Chatbot.hpp"
@@ -30,6 +34,8 @@ namespace eclipse::ai {
         geode::async::TaskHolder<geode::utils::web::WebResponse> m_aiRequest;
 
         std::vector<geode::Ref<MessageBubble>> m_messages;
+        // Recent remote conversation turns, sent to Gemini for context.
+        std::vector<std::pair<std::string, std::string>> m_conversationHistory;
 
         geode::TextInput* m_input = nullptr;
         geode::Button* m_sendButton = nullptr;
