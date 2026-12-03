@@ -125,7 +125,20 @@ namespace eclipse::gui {
         }
 
         auto json = std::move(res).unwrap();
+#if defined(GEODE_IS_ANDROID)
+        // Preserve the active Android menu mode when a color theme is selected.
+        // Only read the current layout after the GUI engine has initialized it.
+        auto runtimeUiInitialized = Engine::get().isInitialized();
+        auto runtimeRenderer = runtimeUiInitialized ? Engine::getRendererType() : RendererType::None;
+        auto runtimeLayout = runtimeUiInitialized ? m_layoutMode : imgui::LayoutMode::Tabbed;
+#endif
         setDefaults();
+#if defined(GEODE_IS_ANDROID)
+        if (runtimeUiInitialized) {
+            if (runtimeRenderer != RendererType::None) m_renderer = runtimeRenderer;
+            m_layoutMode = runtimeLayout;
+        }
+#endif
         auto details = json["details"];
 
         int schemaVersion = 0;
@@ -137,12 +150,16 @@ namespace eclipse::gui {
         try_assign(m_themeDescription, details, "description");
         try_assign(m_themeAuthor, details, "author");
 
+        // Theme presets control appearance only on Android. The Android PC View / Mobile View
+        // selector owns the renderer, and the selected menu layout must not be changed merely
+        // because the user picked a color theme.
+#ifndef GEODE_IS_ANDROID
         auto renderer = json_try_get<int>(details, "renderer");
         auto layout = json_try_get<int>(details, "layout");
-        auto theme = json_try_get<int>(details, "style");
-
         if (renderer) this->setRenderer(static_cast<RendererType>(*renderer));
         if (layout) this->setLayoutMode(static_cast<imgui::LayoutMode>(*layout));
+#endif
+        auto theme = json_try_get<int>(details, "style");
         if (theme) this->setComponentTheme(static_cast<imgui::ComponentTheme>(*theme));
 
         auto other = json["other"];
@@ -321,6 +338,36 @@ namespace eclipse::gui {
 
     std::vector<ThemeMeta> ThemeManager::listAvailableThemes() {
         std::vector<ThemeMeta> themes;
+
+        auto addTheme = [&](asp::fs::PathView path) {
+            auto theme = checkTheme(path);
+            if (!theme) return;
+
+            // Avoid duplicates when the directory scan finds a built-in theme
+            // that was already added from the stable built-in list below.
+            for (auto const& existing : themes) {
+                if (existing.path == theme->path) return;
+            }
+            themes.push_back(std::move(*theme));
+        };
+
+        auto const resourceThemes = geode::Mod::get()->getResourcesDir() / "Themes";
+
+        // Add bundled themes explicitly first. Directory iteration is not guaranteed
+        // to return a stable order on Android, but the saved themeIndex depends on it.
+        // Checking each file directly also keeps the selector populated on platforms
+        // where iterating the packaged resources directory is unreliable.
+        static constexpr char const* BUILT_IN_THEMES[] = {
+            "catppuccinmacchiato.json",
+            "gruvbox.json",
+            "megahack.json",
+            "megaoverlay.json",
+            "openhack.json"
+        };
+        for (auto const* filename : BUILT_IN_THEMES) {
+            addTheme(resourceThemes / filename);
+        }
+
         auto globThemes = [&](asp::fs::PathView path) {
             auto res = asp::fs::createDirAll(path);
             if (res.isErr()) {
@@ -330,21 +377,20 @@ namespace eclipse::gui {
 
             auto iterRes = asp::fs::iterDir(path);
             if (!iterRes) {
-                geode::log::error("Failed to list themes in {}: {}", path, iterRes.unwrapErr());
+                geode::log::warn("Failed to list themes in {}: {}", path, iterRes.unwrapErr());
                 return;
             }
 
             for (auto entry : iterRes.unwrap()) {
                 if (entry.isErr()) continue;
-                if (entry.unwrap().path.extension() != "json") continue;
-                if (auto theme = checkTheme(entry.unwrap().path))
-                    themes.push_back(*theme);
+                auto const& entryPath = entry.unwrap().path;
+                if (entryPath.extension() != "json") continue;
+                addTheme(entryPath);
             }
         };
 
-        // Built-in theme JSON files are packaged in resources/Themes/ (capital T).
-        // User-imported themes are stored separately in the config directory.
-        globThemes(geode::Mod::get()->getResourcesDir() / "Themes");
+        // Include any additional bundled themes and user-imported themes.
+        globThemes(resourceThemes);
         globThemes(geode::Mod::get()->getConfigDir() / "themes");
 
         return themes;
