@@ -145,11 +145,6 @@ namespace eclipse::gui {
         if (layout) this->setLayoutMode(static_cast<imgui::LayoutMode>(*layout));
         if (theme) this->setComponentTheme(static_cast<imgui::ComponentTheme>(*theme));
 
-        // force renderer to cocos2d on launch
-        #if defined(ECLIPSE_DEBUG_BUILD) && defined(GEODE_IS_MOBILE)
-        this->setRenderer(RendererType::Cocos2d);
-        #endif
-
         auto other = json["other"];
         try_assign(m_uiScale, other, "uiScale");
         try_assign(m_selectedFont, other, "font");
