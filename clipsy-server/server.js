@@ -59,7 +59,12 @@ app.post("/chat", limiter, async (req, res) => {
     return res.status(200).json({ reply });
   } catch (error) {
     // Do not return provider details or secrets to the client.
-    console.error("Clipsy request failed:", error?.status || error?.name || "unknown error");
+    console.error("Clipsy OpenAI error:", {
+  status: error?.status,
+  code: error?.code,
+  type: error?.type,
+  message: error?.message
+});
     return res.status(502).json({ error: "Не удалось получить ответ от AI. Проверь настройки сервера и API." });
   }
 });
