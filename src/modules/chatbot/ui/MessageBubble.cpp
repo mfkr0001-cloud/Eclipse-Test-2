@@ -86,16 +86,9 @@ namespace eclipse::ai {
             this->setText(m_text.substr(0, m_currentChar));
             this->updateLayout();
 
-            // The bubble sits inside a fixed-width row. Update the row height,
-            // then relayout and keep the newest message in view.
-            if (auto row = this->getParent()) {
-                row->setContentSize({row->getContentSize().width, this->getContentSize().height});
-                row->updateLayout();
-                if (auto history = row->getParent()) {
-                    history->updateLayout();
-                    history->setPositionY(0.f);
-                }
-            }
+            // The chat window owns the layout of all rows (positions, content
+            // height, scrolling), so just tell it that this bubble changed size.
+            if (m_onSizeChanged) m_onSizeChanged();
         }
     }
 }
