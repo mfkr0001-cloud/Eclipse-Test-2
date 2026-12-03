@@ -1,5 +1,7 @@
 #include "ChatboxPopup.hpp"
 
+#include <chrono>
+
 using namespace geode::prelude;
 
 namespace eclipse::ai {
@@ -156,7 +158,6 @@ namespace eclipse::ai {
         this->runAction(CCSequence::create(
             CCDelayTime::create(random::generate(0.25f, 0.45f)),
             CallFuncExt::create([this, msg = std::move(message)]() mutable {
-                m_thinkingIndicator->setEnabled(false);
                 this->generateResponse(std::move(msg));
             }),
             nullptr
@@ -166,7 +167,89 @@ namespace eclipse::ai {
     }
 
     void ChatboxPopup::generateResponse(std::string prompt) {
-        auto reply = m_chatbot.process(prompt);
+        // Run local menu/settings commands first. Only ordinary conversation is
+        // sent to the remote model, so AI text cannot directly execute game actions.
+        auto localReply = m_chatbot.process(prompt);
+        if (m_chatbot.wasLastCommandLocal()) {
+            this->showResponse(std::move(localReply));
+            return;
+        }
+
+        this->requestRemoteReply(std::move(prompt));
+    }
+
+    void ChatboxPopup::requestRemoteReply(std::string prompt) {
+        constexpr auto endpoint = "https://eclipse-test-2.onrender.com/chat";
+
+        matjson::Value payload = matjson::Value::object();
+        payload["message"] = std::move(prompt);
+
+        m_aiRequest.spawn(
+            web::WebRequest()
+                .bodyJSON(payload)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .timeout(asp::Duration::fromSecs(90))
+                .post(endpoint),
+            [this](web::WebResponse response) {
+                if (!response.ok()) {
+                    auto status = response.code();
+                    auto networkError = std::string(response.errorMessage());
+                    auto bodyResult = response.string();
+                    auto responseBody = bodyResult.isOk() ? bodyResult.unwrap() : std::string{};
+
+                    // The server intentionally hides provider credentials/details,
+                    // but its HTTP status still tells us which configuration to check.
+                    log::warn(
+                        "Clipsy AI request failed: HTTP {}, network error: '{}', response: '{}'",
+                        status,
+                        networkError,
+                        responseBody
+                    );
+
+                    if (status == 503) {
+                        this->showResponse("На сервере не настроен OPENAI_API_KEY. Проверь Environment в Render.");
+                    } else if (status == 429) {
+                        this->showResponse("Слишком много запросов к Clipsy. Подожди минуту и попробуй снова.");
+                    } else if (status == 502) {
+                        this->showResponse("Сервер запущен, но AI не ответил. Проверь секретный API-ключ и настройки модели на Render.");
+                    } else if (status > 0) {
+                        this->showResponse(fmt::format("AI-сервер вернул ошибку HTTP {}. Подробности есть в логе Geode.", status));
+                    } else {
+                        this->showResponse("Не удалось подключиться к AI-серверу. Проверь интернет-соединение.");
+                    }
+                    return;
+                }
+
+                auto json = response.json();
+                if (json.isErr()) {
+                    log::warn("Clipsy AI returned invalid JSON");
+                    this->showResponse("Сервер вернул некорректный ответ. Попробуй ещё раз.");
+                    return;
+                }
+
+                auto parsed = std::move(json).unwrap();
+                auto replyResult = parsed["reply"].as<std::string>();
+                if (replyResult.isErr()) {
+                    log::warn("Clipsy AI response did not contain a reply");
+                    this->showResponse("AI-сервер не вернул текстовый ответ.");
+                    return;
+                }
+
+                auto reply = replyResult.unwrap();
+                if (reply.empty()) {
+                    log::warn("Clipsy AI returned an empty reply");
+                    this->showResponse("AI-сервер не вернул текстовый ответ.");
+                    return;
+                }
+
+                this->showResponse(std::move(reply));
+            }
+        );
+    }
+
+    void ChatboxPopup::showResponse(std::string reply) {
+        m_thinkingIndicator->setEnabled(false);
         auto bubble = MessageBubble::createAnimated(std::move(reply), false, [this] {
             this->scrollToBottom();
             this->unlockUI();
