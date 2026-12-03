@@ -29,7 +29,6 @@ namespace eclipse::ai {
         m_label->limitLabelWidth(150.f, .7f, .1f);
         auto size = m_label->getScaledContentSize() + CCSize{10.f, 10.f};
         this->setContentSize(size);
-        m_label->setPosition({5.f, size.height / 2.f});
     }
 
     bool MessageBubble::init(ZStringView text, bool isMine) {
@@ -86,9 +85,9 @@ namespace eclipse::ai {
             this->setText(m_text.substr(0, m_currentChar));
             this->updateLayout();
 
-            // The chat window owns the layout of all rows (positions, content
-            // height, scrolling), so just tell it that this bubble changed size.
-            if (m_onSizeChanged) m_onSizeChanged();
+            if (auto parent = this->getParent()) {
+                parent->updateLayout();
+            }
         }
     }
 }
