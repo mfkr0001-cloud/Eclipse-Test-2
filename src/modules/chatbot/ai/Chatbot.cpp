@@ -490,6 +490,7 @@ namespace eclipse::ai {
     }
 
     std::string Chatbot::process(std::string const& input) {
+        m_lastWasLocalCommand = false;
         m_russianMode = utf8::isCyrillic(input);
         auto normalizedInput = utf8::lowercase(input);
 
@@ -509,6 +510,7 @@ namespace eclipse::ai {
             "не переключай меню", "don't open menu", "do not open menu",
             "don't close menu", "do not close menu"
         })) {
+            m_lastWasLocalCommand = true;
             return remember(m_russianMode ? "Понял. Не буду менять состояние меню." : "Understood. I won't change the menu state.");
         }
 
@@ -517,6 +519,7 @@ namespace eclipse::ai {
             "меню открыто", "меню закрыто", "состояние меню", "menu open", "menu status"
         });
         if (checkMenuState) {
+            m_lastWasLocalCommand = true;
             if (!engine.isInitialized()) {
                 return remember(m_russianMode ? "Меню Eclipse ещё не инициализировано." : "The Eclipse menu is not initialized yet.");
             }
@@ -537,6 +540,7 @@ namespace eclipse::ai {
         bool toggleMenu = containsAny(normalizedInput, {"переключи меню", "переключить меню", "toggle menu"});
 
         if (openMenu || closeMenu || toggleMenu) {
+            m_lastWasLocalCommand = true;
             if (!engine.isInitialized()) {
                 return remember(m_russianMode ? "Интерфейс Eclipse ещё не готов, поэтому я не могу управлять меню." : "The Eclipse interface is not ready, so I can't control the menu yet.");
             }
@@ -558,6 +562,7 @@ namespace eclipse::ai {
         if (m_russianMode && containsAny(normalizedInput, {
             "не включи", "не включай", "не выключи", "не выключай", "не отключай"
         })) {
+            m_lastWasLocalCommand = true;
             return remember("Понял. Не буду менять эту настройку.");
         }
 
@@ -680,6 +685,7 @@ namespace eclipse::ai {
             reply = this->processFreeChat(input, normalizedInput);
         }
 
+        m_lastWasLocalCommand = usedAction || fillResult.status == SlotFillStatus::AWAITING_SLOT || usedCombo;
         return remember(std::move(reply));
     }
 
