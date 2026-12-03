@@ -1,3 +1,4 @@
+
 #include "popup.hpp"
 #include <modules/config/config.hpp>
 #include <modules/gui/cocos/cocos.hpp>
@@ -25,7 +26,7 @@ namespace eclipse::gui::cocos {
         // are incorrect on mobile when the popup is scaled.
         auto popupSize = m_mainLayer->getContentSize();
         auto closeWorldPos = m_mainLayer->convertToWorldSpace(
-            CCPoint{14.f, popupSize.height - 20.f}
+            cocos2d::CCPoint{14.f, popupSize.height - 20.f}
         );
         m_closeBtn->setPosition(m_buttonMenu->convertToNodeSpace(closeWorldPos));
 
