@@ -10,6 +10,8 @@
 #include <modules/gui/cocos/components/ToggleComponent.hpp>
 
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <optional>
 #include <sstream>
@@ -75,6 +77,68 @@ namespace eclipse::ai {
             }
         }
         return false;
+    }
+
+
+    // Handles explicit Speedhack value commands locally. This must run before
+    // the remote/free-chat fallback so Clipsy never claims success without
+    // changing Eclipse's real configuration.
+    static std::optional<std::string> applyClipsySpeedhack(std::string_view text, bool russian) {
+        const bool mentionsSpeedhack = containsAny(text, {
+            "speedhack", "speed hack", "спидхак", "спид хак"
+        });
+        if (!mentionsSpeedhack) return std::nullopt;
+
+        const bool isCommand = containsAny(text, {
+            "поставь", "установи", "задай", "измени", "сделай", "включи",
+            "set", "change", "put", "make", "enable"
+        });
+        if (!isCommand) return std::nullopt;
+
+        // Accept decimal comma as well as decimal point.
+        std::string numericText(text);
+        for (char& ch : numericText) {
+            if (ch == ',') ch = '.';
+        }
+
+        char* end = nullptr;
+        float speed = 0.f;
+        bool foundNumber = false;
+        for (size_t i = 0; i < numericText.size(); ++i) {
+            const char ch = numericText[i];
+            const bool canStartNumber = (ch >= '0' && ch <= '9') ||
+                (ch == '.' && i + 1 < numericText.size() &&
+                 numericText[i + 1] >= '0' && numericText[i + 1] <= '9');
+            if (!canStartNumber) continue;
+
+            speed = std::strtof(numericText.c_str() + i, &end);
+            if (end != numericText.c_str() + i) {
+                foundNumber = true;
+                break;
+            }
+        }
+
+        if (!foundNumber) {
+            return russian
+                ? "Укажи значение Speedhack, например: «поставь Speedhack на 1.5»."
+                : "Please provide a Speedhack value, for example: “set Speedhack to 1.5”.";
+        }
+
+        if (!std::isfinite(speed) || speed < 0.0001f || speed > 1000.f) {
+            return russian
+                ? "Допустимое значение Speedhack — от 0.0001 до 1000."
+                : "The allowed Speedhack range is 0.0001 to 1000.";
+        }
+
+        // Speedhack reads this value from Eclipse config every scheduler update.
+        // Enable its hook for non-normal speed; return to 1x disables it.
+        config::set("global.speedhack", static_cast<double>(speed));
+        config::set("global.speedhack.toggle", speed != 1.f);
+        config::save();
+
+        return russian
+            ? fmt::format("Готово! Speedhack установлен на {}x.", speed)
+            : fmt::format("Done! Speedhack is set to {}x.", speed);
     }
 
 
@@ -631,6 +695,12 @@ namespace eclipse::ai {
             return remember(m_russianMode ? "Понял. Не буду менять состояние меню." : "Understood. I won't change the menu state.");
         }
 
+
+        // Apply direct Speedhack value commands locally through Eclipse config.
+        if (auto speedhackReply = applyClipsySpeedhack(normalizedInput, m_russianMode)) {
+            m_lastWasLocalCommand = true;
+            return remember(std::move(*speedhackReply));
+        }
 
         // Level Creator commands are processed locally and only mutate an open editor.
         if (auto creatorReply = processLevelCreatorCommand(normalizedInput, m_russianMode)) {
