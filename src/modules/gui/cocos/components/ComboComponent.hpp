@@ -30,61 +30,49 @@ namespace eclipse::gui::cocos {
             auto const tm = ThemeManager::get();
             auto const& items = m_component->getItems();
 
-            // The old selector relied on a ColumnLayout inside GenericContentLayer.
-            // On Android/Cocos UI that layout could leave the row menus outside the
-            // visible content area, showing only the popup background. Place every
-            // row explicitly so all combo choices are rendered in the scroll area.
+            // Keep the popup in the same coordinate system as ScrollLayer. The old
+            // implementation placed one CCMenu per row using layout helpers; on some
+            // Android builds those nested menus were clipped out, leaving only the
+            // background visible. A single menu with explicit item positions avoids
+            // layout-dependent placement and keeps every option inside the scissor.
             constexpr float scale = 0.3f;
             constexpr float rowHeight = 80.f * scale;
             constexpr float listWidth = 365.f * scale;
             auto const visibleRows = std::min<float>(items.size(), 3.5f);
-            auto const scrollHeight = visibleRows * 80.f;
+            auto const viewportHeight = visibleRows * rowHeight;
             auto const contentHeight = static_cast<float>(items.size()) * rowHeight;
 
-            m_scrollLayer = ScrollLayer::create({listWidth, scrollHeight * scale});
+            m_scrollLayer = ScrollLayer::create({listWidth, viewportHeight});
             m_scrollLayer->setID("scrollLayer");
             m_scrollLayer->setZOrder(2);
             m_scrollLayer->ignoreAnchorPointForPosition(false);
-            m_scrollLayer->m_contentLayer->setContentSize({listWidth, contentHeight});
-            m_scrollLayer->m_contentLayer->setAnchorPoint({0.f, 0.f});
-            m_scrollLayer->m_contentLayer->setZOrder(1);
-
-            auto scrollBlock = cocos2d::CCMenu::create();
-            scrollBlock->setScale(scale);
-            scrollBlock->setContentSize({365.f, scrollHeight});
-            scrollBlock->setZOrder(-100);
-            scrollBlock->registerWithTouchDispatcher();
-
-            auto scrollBlockButton = CCMenuItemSpriteExtra::create(
-                cocos2d::CCSprite::create("GJ_button_01.png"),
-                nullptr,
-                nullptr
-            );
-            scrollBlockButton->setContentSize({365.f, scrollHeight});
-            scrollBlockButton->setZOrder(1);
-            scrollBlockButton->setAnchorPoint({0.5f, 0.5f});
-            scrollBlockButton->setOpacity(0);
-            scrollBlockButton->m_scaleMultiplier = 1.f;
-            scrollBlock->addChildAtPosition(scrollBlockButton, geode::Anchor::Center);
-            m_scrollLayer->addChildAtPosition(scrollBlock, geode::Anchor::Center);
 
             auto scrollBackground = geode::NineSlice::create("square02b_001.png");
             scrollBackground->setID("scrollBackground");
             scrollBackground->setScale(scale);
-            scrollBackground->setContentSize({365.f, scrollHeight});
+            scrollBackground->setContentSize({365.f, visibleRows * 80.f});
             scrollBackground->setColor(tm->getFrameBackground().toCCColor3B());
             scrollBackground->setZOrder(-2);
             m_scrollLayer->addChildAtPosition(scrollBackground, geode::Anchor::Center);
 
-            for (size_t i = 0; i < items.size(); ++i) {
-                auto menu = cocos2d::CCMenu::create();
-                menu->setContentSize({listWidth, rowHeight});
-                menu->setPosition({listWidth * 0.5f, contentHeight - (static_cast<float>(i) + 0.5f) * rowHeight});
-                menu->setZOrder(1);
+            // GenericContentLayer is the scrollable area. Explicitly size it in the
+            // same scaled units as the viewport and place the single menu at origin.
+            m_scrollLayer->m_contentLayer->setAnchorPoint({0.f, 0.f});
+            m_scrollLayer->m_contentLayer->setContentSize({listWidth, contentHeight});
+            m_scrollLayer->m_contentLayer->setPosition({0.f, viewportHeight - contentHeight});
+            m_scrollLayer->m_contentLayer->setVisible(true);
 
+            auto listMenu = cocos2d::CCMenu::create();
+            listMenu->setAnchorPoint({0.f, 0.f});
+            listMenu->setPosition({0.f, 0.f});
+            listMenu->setContentSize({listWidth, contentHeight});
+            listMenu->setVisible(true);
+
+            for (size_t i = 0; i < items.size(); ++i) {
                 auto label = TranslatedLabel::createRaw(items[i]);
+                if (!label) continue;
                 label->setAnchorPoint({0.5f, 0.5f});
-                label->limitLabelWidth(menu->getContentSize().width - 20.f, 0.75f, 0.25f);
+                label->limitLabelWidth(listWidth - 20.f, 0.75f, 0.25f);
                 label->setOpacity(255);
                 label->setVisible(true);
                 if (m_component->getValue() == static_cast<int>(i)) {
@@ -94,17 +82,18 @@ namespace eclipse::gui::cocos {
                 }
                 m_labels.push_back(label);
 
-                auto item = CCMenuItemSpriteExtra::create(label, this, menu_selector(ComboComponentNode::selectItem));
+                auto item = CCMenuItemSpriteExtra::create(
+                    label, this, menu_selector(ComboComponentNode::selectItem)
+                );
                 item->setTag(static_cast<int>(i));
                 item->setAnchorPoint({0.5f, 0.5f});
+                item->setPosition({listWidth * 0.5f, contentHeight - (static_cast<float>(i) + 0.5f) * rowHeight});
                 item->setZOrder(1);
                 item->m_scaleMultiplier = 1.1f;
-                menu->addChildAtPosition(item, geode::Anchor::Center);
-
-                m_scrollLayer->m_contentLayer->addChild(menu);
+                listMenu->addChild(item);
             }
 
-            m_scrollLayer->scrollToTop();
+            m_scrollLayer->m_contentLayer->addChild(listMenu);
         }
 
         void updateLabel() const {
