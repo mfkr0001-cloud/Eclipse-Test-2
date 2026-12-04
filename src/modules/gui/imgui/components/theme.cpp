@@ -1,4 +1,6 @@
 #include "theme.hpp"
+#include <algorithm>
+#include <cfloat>
 #include <modules/gui/imgui/touch-input.hpp>
 
 #include <imgui-cocos.hpp>
@@ -276,8 +278,55 @@ namespace eclipse::gui::imgui {
         auto title = i18n::get(combo->getTitle());
 
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * (title.empty() ? .9f : .5f));
-        if (value >= items.size()) value = std::clamp(value, 0, static_cast<int>(items.size() - 1));
-        auto preview = value < items.size() ? items[value] : "";
+        if (!items.empty() && value >= items.size()) value = std::clamp(value, 0, static_cast<int>(items.size() - 1));
+        auto preview = value >= 0 && value < items.size() ? items[value] : "";
+
+#ifdef GEODE_IS_ANDROID
+        // ImGui::BeginCombo() opens its popup on mouse *release*. On Android the touch
+        // dispatcher can deliver the touch-down without a matching release, so the combo
+        // never opened. Same fix as the filesystem combo: open a regular popup from a
+        // touch-aware button (reacts on touch-down) and select items the same way.
+        ImGui::PushID(combo->getId().c_str());
+        constexpr auto popupId = "##combo-popup";
+        float const comboWidth = ImGui::CalcItemWidth();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
+        bool const openCombo = touchPressed(
+            ImGui::Button(fmt::format("{}##combo-button", preview).c_str(), ImVec2(comboWidth, 0.f))
+        );
+        ImGui::PopStyleVar();
+
+        ImVec2 const itemMin = ImGui::GetItemRectMin();
+        ImVec2 const itemMax = ImGui::GetItemRectMax();
+        if (openCombo) ImGui::OpenPopup(popupId);
+
+        // Keep the list on screen: below the button when it fits, above it otherwise.
+        float const displayHeight = ImGui::GetIO().DisplaySize.y;
+        float const rowHeight = ImGui::GetTextLineHeightWithSpacing();
+        float const maxHeight = std::max(rowHeight * 3.f, displayHeight * 0.5f);
+        float const wantedHeight = static_cast<float>(items.size()) * rowHeight + ImGui::GetStyle().WindowPadding.y * 2.f;
+        float const popupHeight = std::min(wantedHeight, maxHeight);
+        float popupY = itemMax.y;
+        if (popupY + popupHeight > displayHeight) popupY = std::max(0.f, itemMin.y - popupHeight);
+
+        ImGui::SetNextWindowPos(ImVec2(itemMin.x, popupY), ImGuiCond_Always);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(itemMax.x - itemMin.x, 0.f), ImVec2(FLT_MAX, maxHeight));
+        if (ImGui::BeginPopup(popupId)) {
+            for (int n = 0; n < items.size(); n++) {
+                bool const is_selected = (value == n);
+                bool selected = touchPressed(ImGui::Selectable(items[n].c_str(), is_selected));
+                if (selected) {
+                    combo->setValue(n);
+                    combo->triggerCallback(n);
+                    ImGui::CloseCurrentPopup();
+                }
+
+                if (is_selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+#else
         if (ImGui::BeginCombo(fmt::format("##{}", title).c_str(), preview.c_str())) {
             for (int n = 0; n < items.size(); n++) {
                 bool const is_selected = (value == n);
@@ -291,6 +340,7 @@ namespace eclipse::gui::imgui {
             }
             ImGui::EndCombo();
         }
+#endif
         ImGui::PopItemWidth();
 
         ImGui::SetNextItemWidth(5.f);
