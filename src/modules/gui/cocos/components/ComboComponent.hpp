@@ -28,24 +28,29 @@ namespace eclipse::gui::cocos {
 
         void generateSelector() {
             auto const tm = ThemeManager::get();
+            auto const& items = m_component->getItems();
 
-            auto const scrollHeight = std::min<float>(m_component->getItems().size(), 3.5f) * 80.f;
-            m_scrollLayer = ScrollLayer::create({365.f * 0.3f, scrollHeight * 0.3f});
+            // The old selector relied on a ColumnLayout inside GenericContentLayer.
+            // On Android/Cocos UI that layout could leave the row menus outside the
+            // visible content area, showing only the popup background. Place every
+            // row explicitly so all combo choices are rendered in the scroll area.
+            constexpr float scale = 0.3f;
+            constexpr float rowHeight = 80.f * scale;
+            constexpr float listWidth = 365.f * scale;
+            auto const visibleRows = std::min<float>(items.size(), 3.5f);
+            auto const scrollHeight = visibleRows * 80.f;
+            auto const contentHeight = static_cast<float>(items.size()) * rowHeight;
+
+            m_scrollLayer = ScrollLayer::create({listWidth, scrollHeight * scale});
             m_scrollLayer->setID("scrollLayer");
             m_scrollLayer->setZOrder(2);
             m_scrollLayer->ignoreAnchorPointForPosition(false);
-            m_scrollLayer->m_contentLayer->setLayout(
-                geode::ColumnLayout::create()
-                    ->setAutoScale(false)
-                    ->setAxisReverse(true)
-                    ->setAutoGrowAxis(m_scrollLayer->getContentHeight())
-                    ->setAxisAlignment(geode::AxisAlignment::End)
-                    ->setGap(0),
-                false
-            );
+            m_scrollLayer->m_contentLayer->setContentSize({listWidth, contentHeight});
+            m_scrollLayer->m_contentLayer->setAnchorPoint({0.f, 0.f});
+            m_scrollLayer->m_contentLayer->setZOrder(1);
 
             auto scrollBlock = cocos2d::CCMenu::create();
-            scrollBlock->setScale(0.3f);
+            scrollBlock->setScale(scale);
             scrollBlock->setContentSize({365.f, scrollHeight});
             scrollBlock->setZOrder(-100);
             scrollBlock->registerWithTouchDispatcher();
@@ -65,21 +70,24 @@ namespace eclipse::gui::cocos {
 
             auto scrollBackground = geode::NineSlice::create("square02b_001.png");
             scrollBackground->setID("scrollBackground");
-            scrollBackground->setScale(0.3f);
+            scrollBackground->setScale(scale);
             scrollBackground->setContentSize({365.f, scrollHeight});
             scrollBackground->setColor(tm->getFrameBackground().toCCColor3B());
             scrollBackground->setZOrder(-2);
             m_scrollLayer->addChildAtPosition(scrollBackground, geode::Anchor::Center);
 
-            for (size_t i = 0; auto const& component : m_component->getItems()) {
+            for (size_t i = 0; i < items.size(); ++i) {
                 auto menu = cocos2d::CCMenu::create();
-                // menu->registerWithTouchDispatcher();
-                menu->setContentSize({365.f * 0.3f, 80.f * 0.3f});
+                menu->setContentSize({listWidth, rowHeight});
+                menu->setPosition({listWidth * 0.5f, contentHeight - (static_cast<float>(i) + 0.5f) * rowHeight});
+                menu->setZOrder(1);
 
-                auto label = TranslatedLabel::createRaw(component);
+                auto label = TranslatedLabel::createRaw(items[i]);
                 label->setAnchorPoint({0.5f, 0.5f});
                 label->limitLabelWidth(menu->getContentSize().width - 20.f, 0.75f, 0.25f);
-                if (m_component->getValue() == i) {
+                label->setOpacity(255);
+                label->setVisible(true);
+                if (m_component->getValue() == static_cast<int>(i)) {
                     label->setColor(tm->getButtonForegroundColor().toCCColor3B());
                 } else {
                     label->setColor(tm->getButtonDisabledForeground().toCCColor3B());
@@ -87,18 +95,15 @@ namespace eclipse::gui::cocos {
                 m_labels.push_back(label);
 
                 auto item = CCMenuItemSpriteExtra::create(label, this, menu_selector(ComboComponentNode::selectItem));
-                item->setTag(i);
+                item->setTag(static_cast<int>(i));
                 item->setAnchorPoint({0.5f, 0.5f});
                 item->setZOrder(1);
                 item->m_scaleMultiplier = 1.1f;
                 menu->addChildAtPosition(item, geode::Anchor::Center);
 
                 m_scrollLayer->m_contentLayer->addChild(menu);
-
-                ++i;
             }
 
-            m_scrollLayer->m_contentLayer->updateLayout();
             m_scrollLayer->scrollToTop();
         }
 
