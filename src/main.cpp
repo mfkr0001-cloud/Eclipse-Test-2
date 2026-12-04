@@ -1,3 +1,4 @@
+#include <array>
 #include <Geode/loader/Setting.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/GameManager.hpp>
@@ -29,6 +30,36 @@
 #include <modules/gui/imgui/animation/easing.hpp>
 
 using namespace eclipse;
+
+#ifdef GEODE_IS_ANDROID
+namespace {
+    // Menu view / style changes replace the active renderer. That must never happen
+    // inside a click callback of that renderer (it would destroy the widget that is
+    // still handling the click), so the new value is applied on the next main-thread tick.
+    void queueAndroidMenuSetting(char const* key, std::string value) {
+        geode::queueInMainThread([key, value = std::move(value)] {
+            auto* mod = geode::getMod();
+            if (mod->getSettingValue<std::string>(key) == value) return;
+            static_cast<void>(mod->setSettingValue<std::string>(key, value));
+        });
+    }
+
+    char const* activeAndroidStyleSetting() {
+        bool const pcView = geode::getMod()->getSettingValue<std::string>("android-menu-style") == "PC View";
+        return pcView ? "android-pc-menu-style" : "android-mobile-menu-style";
+    }
+
+    // Same order as the items of the "Menu Style" combo.
+    constexpr std::array<char const*, 4> kAndroidMenuStyles = {"Tabbed", "Panel", "Sidebar", "Cocos UI"};
+
+    int androidMenuStyleIndex(std::string const& style) {
+        for (size_t i = 0; i < kAndroidMenuStyles.size(); ++i) {
+            if (style == kAndroidMenuStyles[i]) return static_cast<int>(i);
+        }
+        return 0;
+    }
+}
+#endif
 
 static bool s_isInitialized = false;
 
@@ -152,6 +183,24 @@ $on_mod(Loaded) {
     {
         using namespace gui;
         auto tab = MenuTab::find("tab.interface");
+
+#ifdef GEODE_IS_ANDROID
+        // Menu view / style switchers. They are shown in every renderer (PC View and
+        // Mobile View), so the view can always be changed from inside the menu. The values
+        // live in the mod settings (android-menu-style / android-pc-menu-style /
+        // android-mobile-menu-style), which is what keeps them after a restart.
+        tab->addCombo("Menu View", "interface.menu-view", {"PC View", "Mobile View"}, 0)
+           ->callback([](int value) {
+               queueAndroidMenuSetting("android-menu-style", value == 0 ? "PC View" : "Mobile View");
+           })->disableSaving();
+
+        tab->addCombo("Menu Style", "interface.menu-style", {"Tabbed", "Panel", "Sidebar", "Cocos UI"}, 0)
+           ->callback([](int value) {
+               if (value < 0 || static_cast<size_t>(value) >= kAndroidMenuStyles.size()) return;
+               queueAndroidMenuSetting(activeAndroidStyleSetting(), kAndroidMenuStyles[static_cast<size_t>(value)]);
+           })->disableSaving();
+#endif
+
         std::vector<std::string> themeNames = {};
         for (auto const& theme : ThemeManager::listAvailableThemes()) {
             themeNames.push_back(theme.name);
@@ -194,6 +243,12 @@ $on_mod(Loaded) {
         tab->addCombo("interface.layout-type", "layout", {"Tabbed", "Panel", "Sidebar"}, 0)
            ->callback([](int value) {
                ThemeManager::get()->setLayoutMode(static_cast<imgui::LayoutMode>(value));
+#ifdef GEODE_IS_ANDROID
+               // remember the layout as the style of the active view (PC / Mobile)
+               if (value >= 0 && static_cast<size_t>(value) < 3) {
+                   queueAndroidMenuSetting(activeAndroidStyleSetting(), kAndroidMenuStyles[static_cast<size_t>(value)]);
+               }
+#endif
            })->disableSaving()->setFlags(ComponentFlags::DisableCocos);
 
         tab->addCombo("interface.style", "style", imgui::THEME_NAMES, 0)
@@ -364,6 +419,10 @@ $on_mod(Loaded) {
         const auto styleSetting = pcView ? "android-pc-menu-style" : "android-mobile-menu-style";
         const auto selectedStyle = mod->getSettingValue<std::string>(styleSetting);
 
+        // When the style was changed from inside the open menu, reopen the menu in the
+        // new renderer instead of leaving the player with a closed menu.
+        const bool menuWasOpen = gui::Engine::get().isToggled();
+
         // Keep the existing first-launch PC preset, but do not let a theme preset
         // override the independently selected PC / Mobile menu layout.
         if (pcView) {
@@ -395,6 +454,16 @@ $on_mod(Loaded) {
             }
         }
         theme->saveTheme();
+
+        // keep the in-menu switchers in sync with the real settings
+        const int styleIndex = androidMenuStyleIndex(selectedStyle);
+        config::setTemp<int>("interface.menu-view", pcView ? 0 : 1);
+        config::setTemp<int>("interface.menu-style", styleIndex);
+        if (styleIndex < 3) config::setTemp<int>("layout", styleIndex);
+
+        if (menuWasOpen && !gui::Engine::get().isToggled()) {
+            gui::Engine::get().toggle();
+        }
     };
 
     auto androidMenuStyle = mod->getSettingValue<std::string>("android-menu-style");
