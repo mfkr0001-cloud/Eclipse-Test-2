@@ -36,7 +36,10 @@ namespace eclipse::gui::imgui {
         std::vector<FontMetadata> const& getAvailableFonts();
 
         void init();
-        FontMetadata& getFont() { return m_availableFonts[m_selectedFontIndex]; }
+        // Returns a valid font entry even if resource scanning failed or the
+        // selected index became stale. The implementation provides an ImGui
+        // default-font fallback instead of indexing an empty vector.
+        FontMetadata& getFont();
         void setFont(std::string_view name);
 
     private:
