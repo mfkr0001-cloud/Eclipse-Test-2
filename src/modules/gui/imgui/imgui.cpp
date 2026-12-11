@@ -247,6 +247,23 @@ namespace eclipse::gui::imgui {
     void FontManager::init() {
         this->fetchFonts();
 
+        // A missing/temporarily unavailable resources directory must not leave
+        // getFont() indexing an empty vector. Keep the ImGui default font as a
+        // safe fallback so the menu can still render.
+        if (m_availableFonts.empty()) {
+            geode::log::warn("No Eclipse TTF fonts were found; using ImGui default font");
+            m_availableFonts.emplace_back("Default", asp::fs::Path{});
+            if (ImGui::GetCurrentContext()) {
+                auto& io = ImGui::GetIO();
+                if (io.Fonts) {
+                    auto* defaultFont = io.Fonts->Fonts.Size > 0
+                        ? io.Fonts->Fonts[0]
+                        : io.Fonts->AddFontDefault();
+                    m_availableFonts.back().m_font = defaultFont;
+                }
+            }
+        }
+
         // load all fonts
         for (auto& font : m_availableFonts) {
             font.load();
@@ -254,6 +271,30 @@ namespace eclipse::gui::imgui {
 
         // pick current font
         this->setFont(ThemeManager::get()->getSelectedFont());
+    }
+
+    FontManager::FontMetadata& FontManager::getFont() {
+        if (m_availableFonts.empty()) {
+            geode::log::warn("Eclipse font list is empty; creating a default-font fallback");
+            m_availableFonts.emplace_back("Default", asp::fs::Path{});
+        }
+
+        if (m_selectedFontIndex < 0 ||
+            static_cast<size_t>(m_selectedFontIndex) >= m_availableFonts.size()) {
+            geode::log::warn("Eclipse selected font index {} is out of range; resetting to 0", m_selectedFontIndex);
+            m_selectedFontIndex = 0;
+        }
+
+        auto& font = m_availableFonts[static_cast<size_t>(m_selectedFontIndex)];
+        if (!font.m_font && ImGui::GetCurrentContext()) {
+            auto& io = ImGui::GetIO();
+            if (io.Fonts) {
+                font.m_font = io.Fonts->Fonts.Size > 0
+                    ? io.Fonts->Fonts[0]
+                    : io.Fonts->AddFontDefault();
+            }
+        }
+        return font;
     }
 
     void FontManager::setFont(std::string_view name) {
