@@ -1,4 +1,8 @@
 #include <modules/config/config.hpp>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <modules/gui/gui.hpp>
 #include <modules/gui/components/float-toggle.hpp>
 #include <modules/hack/hack.hpp>
@@ -73,6 +77,9 @@ namespace eclipse::hacks::Global {
                 // we can do normal patches with JIT
         #endif
 
+        // Android64 no longer uses the stale 2.2081 instruction signature.
+        // Its fixed-step hook path is set up below in GJBaseGameLayer::update.
+        #if !defined(GEODE_IS_ANDROID64)
             auto base = reinterpret_cast<uint8_t*>(geode::base::get());
             auto baseSize = utils::getBaseSize();
 
@@ -92,22 +99,6 @@ namespace eclipse::hacks::Global {
                         .mov(Register32::edi, Register64::rax) // edi is operand for cvttss2si
                         .jmp(addr + 0x42, true) // skip to right after the cvttss2si
                         .nop(4)
-                        .build();
-                }
-            }
-            #elif defined(GEODE_IS_ANDROID64)
-            {
-                using namespace assembler::arm64;
-                // 2.2074: 0x87dA40 (google) / 0x87be28 (amazon)
-                // 2.2081: 0x89d9f4
-                auto func = dlsym(RTLD_DEFAULT, "_ZN15GJBaseGameLayer6updateEf");
-                addr = sinaps::find<"AB 19 60 1E 0A 10 62 1E 6A 09 6A 1E">(static_cast<const uint8_t*>(func), 0x500);
-                if (addr != sinaps::not_found) {
-                    addr += reinterpret_cast<intptr_t>(func) - reinterpret_cast<intptr_t>(base); // we need offset from the base
-                    bytes = Builder(addr)
-                        .mov(Register::x9, std::bit_cast<uint64_t>(&g_expectedTicks))
-                        .ldr(Register::w0, Register::x9)
-                        .b(addr + 0x28, true)
                         .build();
                 }
             }
@@ -196,6 +187,11 @@ namespace eclipse::hacks::Global {
             #ifdef GEODE_IS_IOS
             } // closes the `if (geode::Loader::get()->isPatchless()) { ... } else {` block
             #endif
+        #endif
+
+        #if defined(GEODE_IS_ANDROID64)
+            geode::log::info("TPS Bypass: Android64 fixed-step hook enabled for initialization");
+        #endif
 
             auto tab = gui::MenuTab::find("tab.global");
             tab->addFloatToggle("global.tpsbypass", MIN_TPS, MAX_TPS, "%.2f TPS")
@@ -221,7 +217,7 @@ namespace eclipse::hacks::Global {
 
             #ifdef GEODE_IS_INTEL_MAC
             // on x86, we need to replace two values that are used in GJBaseGameLayer::getModifiedDelta
-            // pretty simple, just find original values and replace them with raw bytes
+            // pretty simple: find original values and replace them with raw bytes
             // UPD 2.2081: float value is no longer there, so only patch double value
 
             auto addr = sinaps::find<qword<0x3F71111111111111>>(base, moduleSize);
@@ -239,17 +235,9 @@ namespace eclipse::hacks::Global {
             auto setState = [patch](bool state) { (void) patch->toggle(state); };
 
             #elif defined(GEODE_IS_ARM_MAC)
-            // on ARM, the value is stored as immediate, with some encoding:
-            // 0x0000000100122C54:  E9 E3 00 B2    orr  x9, xzr, #0x1111111111111111
-            // 0x0000000100122C58:  29 EE E7 F2    movk x9, #0x3f71, lsl #48
-            //
+            // On ARM the value is stored as an immediate, with some encoding:
             // this makes it kinda hard to inject any value we want, so instead we're going to store it
-            // in a GJBaseGameLayer member, load it with one instruction and then restore it in the closest hook
-            //
-            // i'm using `GJGameLoadingLayer* m_loadingLayer`, because it's not used anywhere apart from open/exit sequence,
-            // and should be fine for our use case. since it's a pointer, we can store double right in it
-            // (good luck whoever's going to dereference it lol)
-
+            // in a GJBaseGameLayer member, load it with one instruction and restore it in the closest hook.
             auto addr = sinaps::find<"E9 E3 00 B2 29 EE E7 F2">(base, moduleSize);
             if (addr == sinaps::not_found) {
                 return geode::Err("failed to find getModifiedDelta patch address");
@@ -323,7 +311,10 @@ namespace eclipse::hacks::Global {
 
         #ifndef REQUIRE_MODIFIED_DELTA_PATCH
         double getModifiedDelta(float dt) {
-            #ifdef GEODE_IS_IOS
+            #if defined(GEODE_IS_ANDROID64)
+            // Android64 fixed-step calls below already pass the full simulation delta.
+            return dt;
+            #elif defined(GEODE_IS_IOS)
             return getCustomDelta(dt, utils::getTPS());
             #else
             return getCustomDelta(dt, config::get<"global.tpsbypass", double>(240.f));
@@ -333,6 +324,65 @@ namespace eclipse::hacks::Global {
 
         void update(float dt) override {
             auto fields = m_fields.self();
+
+#if defined(GEODE_IS_ANDROID64)
+            // Android64 fallback for GD 2.2091. Split each rendered frame into
+            // bounded simulation calls rather than patching an old instruction
+            // sequence that no longer matches the target binary.
+            auto const enabled = config::get<bool>("global.tpsbypass.toggle", false);
+            auto const configuredTPS = config::get<"global.tpsbypass", double>(240.0);
+            auto const timeWarp = static_cast<double>(m_gameState.m_timeWarp);
+
+            if (!enabled || !std::isfinite(configuredTPS) || configuredTPS <= 0.0 ||
+                configuredTPS == 240.0 || !std::isfinite(dt) || dt <= 0.0 ||
+                !std::isfinite(timeWarp) || timeWarp <= 0.0) {
+                fields->m_extraDelta = 0.0;
+                GJBaseGameLayer::update(dt);
+                return;
+            }
+
+            // Limit the mobile fallback to 960 TPS and at most 64 substeps per frame.
+            auto const targetTPS = std::clamp(configuredTPS, 1.0, 960.0);
+            auto const step = std::min(timeWarp, 1.0) / targetTPS;
+            if (!std::isfinite(step) || step <= 0.0) {
+                fields->m_extraDelta = 0.0;
+                GJBaseGameLayer::update(dt);
+                return;
+            }
+
+            auto const accumulated = static_cast<double>(dt) + fields->m_extraDelta;
+            if (!std::isfinite(accumulated) || accumulated <= 0.0) {
+                fields->m_extraDelta = 0.0;
+                GJBaseGameLayer::update(dt);
+                return;
+            }
+
+            auto const steps = static_cast<std::size_t>(accumulated / step);
+            if (steps == 0) {
+                fields->m_extraDelta = accumulated;
+                return;
+            }
+
+            auto const started = std::chrono::steady_clock::now();
+            std::size_t completed = 0;
+            constexpr std::size_t MAX_STEPS_PER_FRAME = 64;
+            for (; completed < steps && completed < MAX_STEPS_PER_FRAME; ++completed) {
+                GJBaseGameLayer::update(static_cast<float>(step));
+
+                auto const elapsed = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - started
+                ).count();
+                if (elapsed >= 6.0) {
+                    ++completed;
+                    break;
+                }
+            }
+
+            fields->m_extraDelta = std::max(
+                0.0,
+                accumulated - (static_cast<double>(completed) * step)
+            );
+#else
             fields->m_extraDelta += dt;
 
             // calculate number of steps based on the new TPS
@@ -362,6 +412,7 @@ namespace eclipse::hacks::Global {
             #ifdef GEODE_IS_ARM_MAC
             this->m_loadingLayer = originalLoadingLayer;
             #endif
+#endif
         }
     };
 
