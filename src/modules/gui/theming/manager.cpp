@@ -314,11 +314,17 @@ namespace eclipse::gui {
 
     float ThemeManager::getGlobalScale() const {
         auto ret = m_uiScale * imgui::DEFAULT_SCALE;
+#ifdef GEODE_IS_ANDROID
+        // Android PC View should remain readable even when the optional DPI setting is off.
+        // The responsive ui.scale value is calculated by ImGuiRenderer::draw() each frame.
+        ret *= config::getTemp<"ui.scale", double>(1.15);
+#else
         if (config::get<"interface.dpi-scaling", bool>()) {
             ret *= config::getTemp<"ui.scale", double>(1.f);
         } else {
             GEODE_MACOS(ret /= geode::utils::getDisplayFactor();)
         }
+#endif
         return ret;
     }
 
