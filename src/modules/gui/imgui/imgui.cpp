@@ -359,12 +359,12 @@ namespace eclipse::gui::imgui {
 
     void ImGuiRenderer::draw() {
 #ifdef GEODE_IS_ANDROID
-        // Use the shorter screen edge so portrait and landscape phones have
-        // comparable control sizes. PC View needs a slightly larger baseline
-        // on phones because its desktop-style windows otherwise look too small.
+        // Base the Android PC View scale on the shorter edge. The previous
+        // 900px reference and 0.85 lower bound made menus very small on phones.
+        // Keep a readable baseline on small displays and cap growth on tablets.
         auto const displaySize = ImGui::GetIO().DisplaySize;
         auto const shortSide = std::min(displaySize.x, displaySize.y);
-        auto scale = std::clamp(shortSide / 900.f, 0.85f, 1.15f);
+        auto scale = std::clamp(shortSide / 600.f, 1.15f, 1.45f);
 #else
         auto scale = ImGui::GetIO().DisplaySize.x / 1920.f;
 #endif
@@ -534,12 +534,8 @@ namespace eclipse::gui::imgui {
         float win_width = ImGui::GetWindowSize().x;
         float text_width = ImGui::CalcTextSize(text.c_str()).x;
 
-        // calculate the indentation that centers the text on one line, relative
-        // to window left, regardless of the `ImGuiStyleVar_WindowPadding` value
+        // calculate the indentation to center it relative to the window
         float text_indentation = (win_width - text_width) * 0.5f;
-
-        // if text is too long to be drawn on one line, `text_indentation` can
-        // become too small or even negative, so we check a minimum indentation
         float min_indentation = 20.0f;
         if (text_indentation <= min_indentation) {
             text_indentation = min_indentation;
@@ -581,7 +577,6 @@ namespace eclipse::gui::imgui {
                 // Main render logic
 
                 // center text horizontally
-
 
                 if (!popup.isPrompt()) {
                     TextCentered(popup.getMessage());
