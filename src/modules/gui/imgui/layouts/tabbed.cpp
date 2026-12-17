@@ -170,15 +170,17 @@ namespace eclipse::gui::imgui {
 
     /// @brief Auto-stacks windows on screen.
     std::vector<std::pair<Window*, ImVec2>> TabbedLayout::getStackedPositions() {
-        auto const firstColumnLock = config::get<"menu.lockFirstColumn", bool>(false);
+        auto firstColumnLock = config::get<"menu.lockFirstColumn", bool>(false);
+        constexpr std::array<std::string_view, 2> BuiltInWindows = {"Interface", "Keybinds"};
+
         auto tm = ThemeManager::get();
         auto const scale = tm->getGlobalScale();
-        auto const margin = tm->getWindowMargin() * scale;
-        ImVec2 const screenSize = ImGui::GetIO().DisplaySize;
-        float const windowWidth = Window::getLayoutWindowWidth(scale);
-        auto const columns = std::max(1, static_cast<int>(
-            (screenSize.x - margin) / (windowWidth + margin)
-        ));
+        auto margin = tm->getWindowMargin() * scale;
+        ImVec2 screenSize = ImGui::GetIO().DisplaySize;
+
+        float baseWindowWidth = Window::MIN_SIZE.x * scale;
+        auto columns = std::max(1, static_cast<int>((screenSize.x - margin) / (baseWindowWidth + margin)));
+        float windowWidth = Window::getLayoutWindowWidth(scale);
 
         float freeSpace = margin;
         if (config::get<"menu.horizontallyCenter", bool>(true)) {
@@ -187,73 +189,44 @@ namespace eclipse::gui::imgui {
 
         std::vector<std::pair<Window*, ImVec2>> positions;
         positions.reserve(m_windows.size());
-        std::vector<float> heights(columns, margin);
-        std::vector<Window*> placed;
-        placed.reserve(m_windows.size());
 
-        auto findWindow = [this](std::string_view id) -> Window* {
-            auto it = std::ranges::find_if(m_windows, [id](Window const& window) {
-                return window.getTitle() == id;
-            });
-            return it == m_windows.end() ? nullptr : &(*it);
-        };
-
-        auto placeInColumn = [&](Window* window, int column) {
-            if (!window) return;
-            column = std::clamp(column, 0, columns - 1);
-            positions.emplace_back(window, ImVec2(
-                freeSpace + static_cast<float>(column) * (windowWidth + margin),
-                heights[column]
-            ));
-            heights[column] += window->getSize().y + margin;
-            placed.push_back(window);
-        };
-
-        // Keep the eight primary tabs in their intended left-to-right order.
-        // This is the reference PC View arrangement: Global, Level, Bypass,
-        // Player, Bot, Creator, Labels, Shortcuts.
-        static constexpr std::array<std::string_view, 8> PrimaryTabs = {
-            "tab.global", "tab.level", "tab.bypass", "tab.player",
-            "tab.bot", "tab.creator", "tab.labels", "tab.shortcuts"
-        };
-
+        // Built-ins go into first column
+        float x = freeSpace;
+        float y = margin;
         if (firstColumnLock) {
-            // Preserve the optional locked first column behavior.
-            for (auto id : {std::string_view("tab.interface"), std::string_view("tab.keybinds"), std::string_view("tab.recorder")}) {
-                placeInColumn(findWindow(id), 0);
-            }
-            for (size_t i = 0; i < PrimaryTabs.size(); ++i) {
-                auto* window = findWindow(PrimaryTabs[i]);
-                if (!window) continue;
-                int column = columns > 1 ? 1 + static_cast<int>(i) % (columns - 1) : 0;
-                placeInColumn(window, column);
-            }
-        } else {
-            for (size_t i = 0; i < PrimaryTabs.size(); ++i) {
-                auto* window = findWindow(PrimaryTabs[i]);
-                if (!window) continue;
-                int column = static_cast<int>(i);
-                if (column >= columns) {
-                    auto min = std::ranges::min_element(heights);
-                    column = static_cast<int>(std::distance(heights.begin(), min));
-                }
-                placeInColumn(window, column);
-            }
+            for (auto title : BuiltInWindows) {
+                auto it = std::ranges::find_if(m_windows, [&title](Window const& window) {
+                    return window.getTitle() == title;
+                });
 
-            // These built-in panels belong directly below their matching
-            // primary columns, rather than being sent to the shortest column.
-            placeInColumn(findWindow("tab.keybinds"), 4); // below Bot
-            placeInColumn(findWindow("tab.interface"), 5); // below Creator
-            placeInColumn(findWindow("tab.recorder"), 7); // below Shortcuts
+                if (it != m_windows.end()) {
+                    positions.emplace_back(&(*it), ImVec2(x, y));
+                    y += it->getSize().y + margin;
+                }
+            }
         }
 
-        // Third-party tabs are placed in whichever column currently has the
-        // least content, without disturbing the fixed built-in arrangement.
+        if (columns <= 0) return positions;
+
+        // Rest are stacked to take as little space as possible
+        auto columnCount = firstColumnLock ? columns - 1 : columns;
+        std::vector<float> heights(columnCount, margin);
         for (auto& window : m_windows) {
-            if (std::ranges::find(placed, &window) != placed.end()) continue;
+            // Skip built-in windows
+            if (std::ranges::find(BuiltInWindows, window.getTitle()) != BuiltInWindows.end())
+                continue;
+
+            // Find the column with the smallest height
             auto min = std::ranges::min_element(heights);
-            auto column = static_cast<int>(std::distance(heights.begin(), min));
-            placeInColumn(&window, column);
+            auto index = std::distance(heights.begin(), min);
+
+            // Set the position
+            auto windowColumn = firstColumnLock ? index + 1 : index;
+            positions.emplace_back(&window, ImVec2(static_cast<float>(windowColumn) * (windowWidth + margin) + freeSpace, *min));
+            *min += window.getSize().y + margin;
+
+            // Update the height
+            heights[index] = *min;
         }
 
         return positions;
