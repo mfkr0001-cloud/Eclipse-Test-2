@@ -315,9 +315,9 @@ namespace eclipse::gui {
     float ThemeManager::getGlobalScale() const {
         auto ret = m_uiScale * imgui::DEFAULT_SCALE;
 #ifdef GEODE_IS_ANDROID
-        // Use the same responsive scale as the PC View column layout.
-        // The fallback is neutral until ImGuiRenderer::draw() updates ui.scale.
-        ret *= config::getTemp<"ui.scale", double>(1.0);
+        // Use the same responsive scale as the Android PC View layout.
+        // A neutral fallback is used before the first renderer update.
+        ret *= config::getTemp<"ui.scale", double>(0.90);
 #else
         if (config::get<"interface.dpi-scaling", bool>()) {
             ret *= config::getTemp<"ui.scale", double>(1.f);
