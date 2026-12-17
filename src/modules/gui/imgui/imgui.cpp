@@ -359,11 +359,11 @@ namespace eclipse::gui::imgui {
 
     void ImGuiRenderer::draw() {
 #ifdef GEODE_IS_ANDROID
-        // Match the desktop PC View proportions. Scaling from the short edge
-        // made every column too wide on landscape Android displays, changing
-        // the intended eight-column layout into fewer, displaced columns.
+        // Keep Android PC View readable while preserving room for the full
+        // multi-column layout. Scale from landscape width, with a modest
+        // minimum so panels do not become tiny on phones.
         auto const displaySize = ImGui::GetIO().DisplaySize;
-        auto scale = std::clamp(displaySize.x / 1920.f, 0.75f, 1.15f);
+        auto scale = std::clamp(displaySize.x / 1720.f, 0.90f, 1.05f);
 #else
         auto scale = ImGui::GetIO().DisplaySize.x / 1920.f;
 #endif
